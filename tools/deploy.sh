@@ -110,7 +110,7 @@ echo "[4/6] stamp swarf-sw.js cache version"
 STAMP="$(date +%Y%m%d%H%M%S)-$(git -C "$SRC_REPO" rev-parse --short HEAD)"
 sed -i '' "s|__SWARF_DEPLOY_STAMP__|$STAMP|g" "$WEB_APP/swarf-sw.js"
 # every machine-control file and the version stamp carry the same build (connect checks they agree)
-for f in swarf-version.js swarf-run.js swarf-run-plan.js swarf-run-parse.js swarf-run-machine.js swarf-grbl.js swarf-shopbot-usb.js swarf-shopbot-card.js swarf-shopbot-direct.js swarf-knob.js swarf-knob-virtual.js; do sed -i '' "s|__SWARF_BUILD__|$STAMP|g" "$WEB_APP/$f"; done
+for f in swarf-version.js swarf-run.js swarf-run-plan.js swarf-run-parse.js swarf-run-machine.js swarf-grbl.js swarf-shopbot-usb.js swarf-shopbot-card.js swarf-shopbot-direct.js swarf-dial.js swarf-dial-virtual.js; do sed -i '' "s|__SWARF_BUILD__|$STAMP|g" "$WEB_APP/$f"; done
 # a file that registers a build but was left out of the list above would read "__SWARF_BUILD__", and control's
 # buildsAgree() would then refuse every connect as "two swarf builds": stop here instead
 if grep -lF '__SWARF_BUILD__' "$WEB_APP"/swarf*.js; then echo "deploy: FAIL — a swarf*.js above still has the build placeholder (add it to the stamp list)" >&2; exit 1; fi

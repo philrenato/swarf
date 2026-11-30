@@ -55,7 +55,7 @@
   };
   // the Z plate on the shop machine: input 5, reading 0 on contact (1 at rest); plate 0.121 in;
   // first plunge 0.5 in/s, second 0.25 in/s, lift 1.0 in between and after.
-  // travel: swarf stops after 150 mm (Phil 11-30: 60 was too short; search down on the plate card sets 10-150). The card asks
+  // travel: swarf stops after 150 mm (search down on the plate card sets 10-150). The card asks
   // for the bit less than that over the plate, so a seek that misses contact stops after it.
   // A fresh browser takes the shop's plate as known; machine setup sets another box's plate.
   const PLATE = { input: 5, hit: 0, thickness: 3.0734, fast: 12.7, slow: 6.35, lift: 25.4, travel: 150, confirmed: true };

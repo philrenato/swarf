@@ -1,17 +1,16 @@
 /*
- * swarf knob, virtual — the Manopola 1.46" knob in the page: the same face, the same input rules and
- * the same JSON lines as the firmware (Manopola/firmware/swarf_knob146/swarf_knob146.ino; keep the
- * two in step). It plugs into swarf-knob.js through a port shaped like a Web Serial port, so the
- * link code under test is the code the real knob uses.
+ * Swarf Dial, virtual: the dial in the page, with the same faces, the same input rules and the same
+ * JSON lines as its firmware (keep the two in step). It plugs into swarf-dial.js through a port shaped
+ * like a Web Serial port, so the link code under test is the code the real dial uses.
  *
- * Opens with ?knob=virtual. Hands: wheel or [ ] = turn one click; Enter / middle of the dial =
- * press (hold 1.3 s = zero the axis); click X Y Z or the step button · swipe = axis on the face = tap.
- * Window.SwarfKnobVirtual drives it from a gate: turn(n), press(ms), tap(x, y), canvas.
+ * Opens with ?dial=virtual. Hands: wheel or [ ] = turn one click; Enter / middle of the dial =
+ * press (hold 1.3 s = zero the axis); click X Y Z or the step button on the face = tap; drag sideways = swipe.
+ * Window.SwarfDialVirtual drives it from a gate: turn(n), press(ms), tap(x, y), canvas.
  */
 (function () {
   'use strict';
-  if (window.SwarfKnobVirtual) return;
-  window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-knob-virtual.js': '__SWARF_BUILD__' });
+  if (window.SwarfDialVirtual) return;
+  window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial-virtual.js': '__SWARF_BUILD__' });
   const FW = 'sk00000-019v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
@@ -19,8 +18,7 @@
     classic: { bg: '#c0c0c0', pane: '#dfdfdf', line: '#808080', ink: '#000', ink2: '#404040', accent: '#000080', stop: '#c00000', tick: '#707070', onAccent: '#fff', warn: '#7a4e00', ok: '#008000', x: '#b0186e', y: '#1f7a12', z: '#005f86', hi: '#fff', lo: '#404040', bevel: true }
   };
   // layout: the firmware's numbers
-  // the lower block sits clear of the rim and the ticks (Fable 11-30)
-  // the face is round: each row is as wide as the glass allows at its height, buttons first (Phil 11-30)
+  // the face is round: each row is as wide as the glass allows at its height, clear of the rim and the ticks
   const CX = 180, CY = 180, PILL_Y = 232, PILL_H = 60, PILL_GAP = 6, CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
   const PLATE = { x: 105, y: 56, w: 150, h: 40 };
   // classic's square corners need narrower pills to stay off the ticks
@@ -236,7 +234,7 @@
     const A = p(a), B = p(b); k = Math.max(0, Math.min(1, k));
     return `rgb(${A.map((v, i) => Math.round(v * (1 - k) + B[i] * k)).join(',')})`;
   }
-  // the device's DejaVu sizes are the canvas's at 1:1 (measured against the dial's own screenshots 11-30: digits 42 px tall at 56)
+  // the device's DejaVu sizes are the canvas's at 1:1 (digits 42 px tall at 56, as on the glass)
   const fontPx = px => px;
   // LovyanGFX draws its fonts 1-bit (no smoothing): text is drawn on a scratch canvas and cut at half alpha, as the glass shows it
   const scratch = document.createElement('canvas'), sg = scratch.getContext('2d', { willReadFrequently: true });
@@ -312,7 +310,7 @@
   const idleEdge = t => (V.skin === 'swarf' ? t.tick : t.line);
   function shadow(x, y, w, h) { if (V.skin !== 'glass') return; g.lineWidth = 1; g.strokeStyle = '#d9dadb'; g.beginPath(); g.roundRect(x + 0.5, y + 1.5, w - 1, h, h / 2); g.stroke(); }
   function header(ms, t) {
-    // unlinked, the name: SwarfDial, run together, Dial in italic (Phil 11-30)
+    // unlinked, the name: SwarfDial, run together, Dial in italic
     const live = linked(ms), s = !live ? 'Swarf' : (V.m || 'swarf'),   // the name only: "ShopBot  running" ran into the rim
       w = textW(s, 24) + (live ? 0 : textW('Dial', 24) + 3) + 16;
     // unlinked, the dot breathes: on and waiting, not frozen
@@ -345,7 +343,7 @@
 
     if (f !== 'lost') header(ms, t);
     if (f === 'nolink') {
-      // the way in, one step a line (24 px is the smallest text anywhere: Phil 11-30)
+      // the way in, one step a line (24 px is the smallest text anywhere)
       text('plug in >', CX, 112, 24, t.ink);
       text('launch swarf >', CX, 148, 24, t.ink);
       text('open control >', CX, 184, 24, t.ink);
@@ -445,17 +443,17 @@
   }
   // ------------------------------------------------ the body on the page
   const css = `
-#swarf-knob-v { position: fixed; right: 24px; bottom: 24px; z-index: 9999; width: 400px; height: 452px; user-select: none; font: 12px ui-monospace, monospace; }
-#swarf-knob-v .body { position: absolute; left: 0; top: 0; width: 400px; height: 400px; border-radius: 50%; cursor: grab;
+#swarf-dial-v { position: fixed; right: 24px; bottom: 24px; z-index: 9999; width: 400px; height: 452px; user-select: none; font: 12px ui-monospace, monospace; }
+#swarf-dial-v .body { position: absolute; left: 0; top: 0; width: 400px; height: 400px; border-radius: 50%; cursor: grab;
   background: radial-gradient(circle at 35% 28%, #5a5c61, #1d1e21 62%, #0b0b0c); box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 2px 3px rgba(255,255,255,.25); }
-#swarf-knob-v canvas { position: absolute; left: 20px; top: 20px; width: 360px; height: 360px; border-radius: 50%; cursor: pointer; }
-#swarf-knob-v .hint { position: absolute; left: 0; right: 0; top: 410px; text-align: center; color: #888; line-height: 1.5; }
-#swarf-knob-v .hint b { color: #ccc; font-weight: 600; }
-#swarf-knob-v .led { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; pointer-events: none; }`;
+#swarf-dial-v canvas { position: absolute; left: 20px; top: 20px; width: 360px; height: 360px; border-radius: 50%; cursor: pointer; }
+#swarf-dial-v .hint { position: absolute; left: 0; right: 0; top: 410px; text-align: center; color: #888; line-height: 1.5; }
+#swarf-dial-v .hint b { color: #ccc; font-weight: 600; }
+#swarf-dial-v .led { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; pointer-events: none; }`;
   function mount() {
-    if (document.getElementById('swarf-knob-v')) return;
+    if (document.getElementById('swarf-dial-v')) return;
     const st = document.createElement('style'); st.textContent = css; document.head.append(st);
-    const box = document.createElement('div'); box.id = 'swarf-knob-v';
+    const box = document.createElement('div'); box.id = 'swarf-dial-v';
     box.innerHTML = '<div class="body"></div><div class="hint"><b>wheel</b> or <b>[ ]</b> turn · <b>Enter</b> press · hold <b>Enter</b> = zero<br>click X Y Z or the step button · swipe = axis · drag the rim to move</div>';
     box.querySelector('.body').append(canvas);
     // the 8 LEDs behind the glass, shown round the rim
@@ -463,12 +461,12 @@
     for (let i = 0; i < 8; i++) { const d = document.createElement('div'); d.className = 'led'; const a = i / 8 * Math.PI * 2 - Math.PI / 2; d.style.left = (200 + Math.cos(a) * 190) + 'px'; d.style.top = (200 + Math.sin(a) * 190) + 'px'; box.querySelector('.body').append(d); ledEls.push(d); }
     setInterval(() => ledEls.forEach((d, i) => { d.style.background = V.leds[i]; d.style.boxShadow = `0 0 10px 3px ${V.leds[i]}`; }), 50);
     document.body.append(box);
-    // wheel = clicks; the canvas is the touchscreen; the rim drags the knob around the page
+    // wheel = clicks; the canvas is the touchscreen; the rim drags the dial around the page
     let acc = 0;
     box.addEventListener('wheel', e => { e.preventDefault(); acc += e.deltaY; while (Math.abs(acc) >= 40) { turn(acc > 0 ? -1 : 1); acc -= Math.sign(acc) * 40; } }, { passive: false });
     canvas.addEventListener('pointerdown', e => {
       const r = canvas.getBoundingClientRect(), x = (e.clientX - r.left) * 360 / r.width, y = (e.clientY - r.top) * 360 / r.height;
-      // the open middle of the face is the push (the real knob presses its whole face)
+      // the open middle of the face is the push (the real dial presses its whole face)
       if (Math.hypot(x - CX, y - CY) < 60 && y > 100 && y < 180) { down(); const u = () => { up(); removeEventListener('pointerup', u); }; addEventListener('pointerup', u); }
       else if (touchDown(x, y)) { /* STOP */ }
       else {
@@ -503,13 +501,13 @@
 
   function start() {
     mount(); requestAnimationFrame(frame);
-    const t = setInterval(() => { if (window.SwarfKnob && window.SwarfKnob.openVirtual) { clearInterval(t); window.SwarfKnob.openVirtual(port); } }, 200);
+    const t = setInterval(() => { if (window.SwarfDial && window.SwarfDial.openVirtual) { clearInterval(t); window.SwarfDial.openVirtual(port); } }, 200);
   }
   if (document.body) start(); else addEventListener('DOMContentLoaded', start);
 
   // a scripted hand for gates and recordings
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  window.SwarfKnobVirtual = {
+  window.SwarfDialVirtual = {
     state: V, canvas, port,
     turn(n) { const d = Math.sign(n); for (let i = 0; i < Math.abs(n); i++) turn(d); },
     async press(ms = 120) { down(); await sleep(ms); up(); },

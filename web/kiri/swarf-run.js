@@ -3353,10 +3353,10 @@ body.swarf-run-open { filter: none !important; }
     if (S.open) close();
     return true;
   }
-  // The jog knob (swarf-knob.js), used from the bed with the laptop turned away: the plate's touch off
-  // as the plate card's own button does it, with the card's three checks read on the knob and the hold
+  // The Swarf Dial (swarf-dial.js), used from the bed with the laptop turned away: the plate's touch off
+  // as the plate card's own button does it, with the card's three checks read on the dial and the hold
   // that sends it standing for the ticks. Same refusals as the card: a plate machine setup never set is no plate.
-  async function knobPlate() {
+  async function dialPlate() {
     const m = S.machine;
     if (!m || !m.zZero || m.state.running || m.state.moving) return { ok: false, why: 'no plate on this machine' };
     if (isDirect() && !m.state.connected) return { ok: false, why: 'machine not connected' };
@@ -3365,8 +3365,8 @@ body.swarf-run-open { filter: none !important; }
     if (el.sheet && el.sheet.classList.contains('on')) { el.sheet.classList.remove('on'); S.plateWatch = null; }
     playStop();
     let ok = false;
-    S.knobPlating = true;
-    try { ok = await m.zZero(); } catch (e) { m.state.note = `Z zero failed: ${e.message || e}`; } finally { S.knobPlating = false; }
+    S.dialPlating = true;
+    try { ok = await m.zZero(); } catch (e) { m.state.note = `Z zero failed: ${e.message || e}`; } finally { S.dialPlating = false; }
     if (!ok) { refresh(); return { ok: false, why: String(m.state.note || 'Z not zeroed').slice(0, 40) }; }
     freshZero('z'); S.zeroZ = true; S.zStale = false; markZBit(); S.zeroSetAt = Date.now(); S.zeroFor = progKey(); S.plateUsed = true;
     if (S.toolChange) S.toolChange = null; else S.traced = false;
@@ -3374,24 +3374,24 @@ body.swarf-run-open { filter: none !important; }
     refresh();
     return { ok: true };
   }
-  // the knob's stop: what Space and Esc do
-  function knobStop() {
+  // the dial's stop: what Space and Esc do
+  function dialStop() {
     const m = S.machine;
     if (!m) return;
     if (m.state.running || m.state.moving || S.contHeld || m.homing) { S.userStopped = true; S.contHeld = null; m.stop(); return; }
     // the dial's touch off still waiting for the machine to settle (the ShopBot waits up to 3 s before it moves): the stop
     // waits with it and lands the moment the plunge starts, instead of being lost
-    if (S.knobPlating) {
+    if (S.dialPlating) {
       const t0 = Date.now(), iv = setInterval(() => {
         if (m.homing || m.state.moving) { clearInterval(iv); S.userStopped = true; m.stop(); }
-        else if (!S.knobPlating || Date.now() - t0 > 6000) clearInterval(iv);
+        else if (!S.dialPlating || Date.now() - t0 > 6000) clearInterval(iv);
       }, 30);
     }
   }
   // the dial's press while a job runs: what Space does (the bit held); its hold while paused: the resume button
-  function knobPause() { const m = S.machine; if (m && m.state.running && !m.state.paused) m.pause(); }
+  function dialPause() { const m = S.machine; if (m && m.state.running && !m.state.paused) m.pause(); }
   // resume, as the laptop's button; says why not (the plan's own check) so the dial can show it
-  async function knobResume() {
+  async function dialResume() {
     const m = S.machine;
     if (!m || !m.state.paused) return { ok: false, why: 'not paused' };
     const plan = resumePlan();
@@ -3399,15 +3399,15 @@ body.swarf-run-open { filter: none !important; }
     await pauseResume();
     return { ok: true };
   }
-  // the program as the knob draws it: the cut moves in XY, and how far along the run is (0..1)
-  function knobJob() {
+  // the program as the dial draws it: the cut moves in XY, and how far along the run is (0..1)
+  function dialJob() {
     const mv = S.runMoves && S.runMoves.length ? S.runMoves : S.prog ? S.prog.parsed.moves : null;
     let frac = 0;
     if (S.runMoves && S.runMoves.length && S.machine && S.machine.state.running) { timeLeft(); const c = S.runCum, t = c[c.length - 1]; frac = t > 0 ? (c[Math.max(0, (S.runIdx || 0) - 1)] || 0) / t : 0; }
     return { moves: mv, frac, name: S.prog ? S.prog.name : '', job: S.job || '' };
   }
-  // the jog knob (swarf-knob.js) zeroes through control's own zero and reads units the way control does
+  // the Swarf Dial (swarf-dial.js) zeroes through control's own zero and reads units the way control does
   window.__swarfRun = { open, close, forget, loadProgram, card, tell: (t, c) => tell(t, c), state: S, view: () => view, preview: PV,
-    zero: axes => doZero(axes), refresh: () => refresh(), inch: () => inch(), posText: mm => posText(mm),
-    knobPlate, knobStop, knobJob, knobPause, knobResume, jogSpeed: () => setJogSpeed() };
+    zero: axes => doZero(axes), refresh: () => refresh(), inch: () => inch(),
+    dialPlate, dialStop, dialJob, dialPause, dialResume, jogSpeed: () => setJogSpeed() };
 })();

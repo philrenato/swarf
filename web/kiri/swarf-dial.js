@@ -1,42 +1,46 @@
 /*
- * Swarf Dial — the Manopola 1.46" dial as a jog and zero controller for control.
+ * Swarf Dial: a USB jog dial for control (still being tested). A round touchscreen with a turning ring, a
+ * press on the whole face and 8 LEDs, used at the machine with the laptop turned away.
  *
- * The knob talks to swarf, never to the machine. A click of the ring becomes one call to
- * S.machine.jog, the path control's own step buttons use, at the laptop's jog speed (capped at
- * 2500 mm/min for the dial), with the driver's refusals and its stop. The ShopBot without home
- * switches has no travel limits, so the dial adds its own: no X/Y step over 10 mm (0.5 in) with the bit low, no
- * Z step below the zeroed top. A held press becomes control's own zero for that axis.
+ * The dial talks to swarf, never to the machine. A click of the ring becomes one call to the machine's own
+ * jog, as control's step buttons make it, at the laptop's jog speed (never over 2500 mm/min from the dial),
+ * with the driver's refusals and its stop. A machine that has not homed has no travel limits, so the dial
+ * adds its own: no X/Y step over 10 mm (0.5 in) with the bit under 10 mm above its zero, no Z step that ends
+ * below the zero (fine steps at most 1 mm under). A held press becomes control's own zero for that axis.
  *
  * Link: Web Serial (the ESP32-S3's own USB, Espressif vendor id 0x303A), one JSON object per line.
- *   knob → swarf   {"k":"hello","dev":"swarf-dial","fw":"sk00000-001"}
- *                  {"k":"jog","a":"x","i":1,"n":1}    one click: axis, step index, +1 / -1
+ *   dial → swarf   {"k":"hello","dev":"swarf-dial","fw":...}   the answer to {"t":"hi"}
+ *                  {"k":"ping"}                        every 500 ms
+ *                  {"k":"jog","a":"x","i":1,"n":1}    one click: axis, index into steps (X/Y) or stepsz (Z), +1 / -1
  *                  {"k":"zero","a":"z"}   {"k":"undo"}   {"k":"plate"}   {"k":"stop"}   {"k":"feed","n":1}
  *                  {"k":"pause"} (a running job)   {"k":"resume"} (a 2 s hold: the laptop's resume button)
- *   swarf → knob   {"t":"s", st, m, u, x, y, z, zx, zy, zz, steps, skin, why, undo, plate, pl, ov, pr, pid, px, py}
- *                  10 times a second and on change; {"t":"p", id, pts} the job's cut path in XY, once per job
- * The knob is used from the bed with the laptop turned away, so all it needs is said on the knob:
- * the plate's checks, its result, every refusal.
+ *                  {"k":"seen"} (a plate result read)   {"k":"path"} (send the path again)
+ *   swarf → dial   {"t":"hi"}, and the status, 5-10 times a second while the dial is heard:
+ *                  {"t":"s", st, m, u, x, y, z, zx, zy, zz, steps, stepsz, sd, sdz, skin, why, wid, undo,
+ *                   plate, ptr, pl, pw, ov, ovk, pid, pr, px, py}
+ *                  {"t":"p", id, pts} the job's cut path in XY (0..255), once per job
+ * All the dial needs is said on the dial: the plate's checks, its result, every refusal.
  *
- * Rules (Manopola research brief, 2026-11-27):
+ * Rules:
  *   one click = one step, never more than one step ahead: a click that lands while the last
  *   step still moves is dropped, so the machine stops when the hand stops;
  *   no jog while a program runs or is paused, or while the laptop holds a continuous jog;
  *   the dial never starts a job; it pauses one, and resumes one only on a 2 s hold that says the router starts;
- *   a zero can be put back for 4 s ({"k":"undo"});
- *   no word from the dial for 1.5 s, or the cable out: the dial is gone, nothing it sent is pending, and a move
- *   it started is stopped. Swarf stops talking to a dial it isn't hearing (so the dial shows "no link") and
- *   says hi again on its next line, so a stall on the laptop never leaves a dial that looks live but is ignored.
+ *   a zero can be put back for 4 s ({"k":"undo"}), unless the machine moved since;
+ *   no word from the dial for 1.5 s, or the cable out: the dial is gone, nothing it sent is pending, and a jog
+ *   or touch off it started is stopped (never a job). Swarf stops talking to a dial it isn't hearing (so the dial
+ *   shows "no link") and says hi again on its next line; a stop or pause from it is taken even then.
  * The e-stop is the stop.
  */
 (function () {
   'use strict';
-  if (window.SwarfKnob) return;
-  window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-knob.js': '__SWARF_BUILD__' });
+  if (window.SwarfDial) return;
+  window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial.js': '__SWARF_BUILD__' });
   const VID = 0x303A;
-  // step sizes per unit and axis, smallest first: X and Y reach 250 mm (10 in), Z reaches 25 mm (1 in) (Phil 11-30)
-  const STEPS = { in: [0.001, 0.01, 0.1, 0.5, 1, 2, 4, 10], mm: [0.01, 0.1, 1, 10, 50, 100, 250] };   // X/Y up to 250 mm (Phil 11-30)
+  // step sizes per unit and axis, smallest first: X and Y reach 250 mm (10 in), Z 25 mm (1 in)
+  const STEPS = { in: [0.001, 0.01, 0.1, 0.5, 1, 2, 4, 10], mm: [0.01, 0.1, 1, 10, 50, 100, 250] };
   const STEPS_Z = { in: [0.001, 0.01, 0.05, 0.1, 0.5, 1], mm: [0.01, 0.1, 1, 10, 25] };
-  // the step the dial starts on, and falls back to after a minute idle or a run: 50 mm (2 in) in X/Y, 1 mm (0.05 in) in Z (Phil 11-30)
+  // the step the dial starts on, and falls back to after a minute idle or a run: 50 mm (2 in) in X/Y, 1 mm (0.05 in) in Z
   const DEF = { in: [5, 2], mm: [4, 2] };
   const UNDO_MS = 4000;
   const DIAL_XY_MAX = 2500 / 60;   // mm/s: the dial never jogs faster than this, whatever the speed row says
@@ -53,7 +57,7 @@
     return u === 'in' ? list[k] * 25.4 : list[k];
   }
 
-  // what the knob may do now: '' = jog and zero allowed, else the reason in a few words
+  // what the dial may do now: '' = jog and zero allowed, else the reason in a few words
   function whyNot() {
     const s = S(), m = s && s.machine, st = m && m.state;
     if (!m || !st) return 'open control';
@@ -80,7 +84,7 @@
     return 'ShopBot';
   }
 
-  // ---------------------------------------------------------------- swarf → knob
+  // ---------------------------------------------------------------- swarf → dial
   function status(force) {
     if (!K.writer || !K.live) return;   // not heard: say nothing, so the dial falls to "no link" instead of looking live
     const s = S(), m = s && s.machine, st = m && m.state, u = units();
@@ -107,7 +111,7 @@
       if (K.pathSent !== j.id) { K.pathSent = j.id; send(JSON.stringify({ t: 'p', id: j.id, pts: j.pts })); }
     }
     const line = JSON.stringify(msg);
-    // on change at once; unchanged, 5 times a second so the knob knows swarf is there
+    // on change at once; unchanged, 5 times a second so the dial knows swarf is there
     if (!force && line === K.last && Date.now() - K.sentAt < 200) return;
     K.last = line; K.sentAt = Date.now();
     send(line);
@@ -116,8 +120,8 @@
   function air() { const s = S(); return !!(s && s.job === 'air' && s.machine && s.machine.setRate && s.machine.state.running); }
   // the cut moves in XY, at most 240 points, scaled into 0..255 keeping the shape
   function path() {
-    const r = R(); if (!r || !r.knobJob) return null;
-    const j = r.knobJob(); const mv = j.moves;
+    const r = R(); if (!r || !r.dialJob) return null;
+    const j = r.dialJob(); const mv = j.moves;
     if (!mv || !mv.length) return null;
     if (!K.path || K.path.src !== mv) {
       const cut = mv.filter(m => !m.rapid);
@@ -137,17 +141,17 @@
     const w = K.writer; if (!w) return;
     writing = writing.then(() => w.write(enc.encode(line + '\n'))).catch(() => { /* gone: the read loop closes it */ });
   }
-  // every refusal gets a number, so the knob shows it again (and longer) even when the words repeat
+  // every refusal gets a number, so the dial shows it again (and longer) even when the words repeat
   function refuse(why) { K.why = why; K.whyAt = Date.now(); K.wid = (K.wid % 9999) + 1; status(true); }
 
-  // ---------------------------------------------------------------- knob → swarf
+  // ---------------------------------------------------------------- dial → swarf
   function onLine(line) {
     let k; try { k = JSON.parse(line); } catch (e) { return; }
     if (!k || typeof k.k !== 'string') return;
     K.heard = Date.now();
-    if (k.k === 'hello') { K.fw = String(k.fw || ''); K.live = k.dev === 'swarf-dial' || k.dev === 'swarf-knob'; paint(); status(true); return; }
+    if (k.k === 'hello') { K.fw = String(k.fw || ''); K.live = k.dev === 'swarf-dial' || k.dev === 'swarf-dial'; paint(); status(true); return; }
     // a stop or a pause is taken even from a dial Swarf has stopped hearing as live: it only ever halts
-    if (K.port && !K.live && (k.k === 'stop' || k.k === 'pause')) { if (k.k === 'stop') stop(); else if (R() && R().knobPause) R().knobPause(); }
+    if (K.port && !K.live && (k.k === 'stop' || k.k === 'pause')) { if (k.k === 'stop') stop(); else if (R() && R().dialPause) R().dialPause(); }
     if (!K.live) {   // a dial talking that Swarf stopped hearing (a stall on the laptop): ask it to say hello again
       if (K.port && Date.now() - K.hiAt > 500) { K.hiAt = Date.now(); send('{"t":"hi"}'); }
       return;
@@ -157,7 +161,7 @@
     if (k.k === 'zero') return zero(k);
     if (k.k === 'undo') return undo();
     if (k.k === 'stop') return stop();
-    if (k.k === 'pause') { if (R() && R().knobPause) R().knobPause(); return status(true); }
+    if (k.k === 'pause') { if (R() && R().dialPause) R().dialPause(); return status(true); }
     if (k.k === 'resume') return resume();
     if (k.k === 'plate') return plate();
     if (k.k === 'feed') return feed(k);
@@ -223,20 +227,20 @@
   }
   // a 2 s hold while paused: the laptop's resume button. Refused (router unknown, e-stop, plan problems): said on the dial.
   async function resume() {
-    const m = S() && S().machine; if (!m || !m.state.paused || !R() || !R().knobResume) return;
+    const m = S() && S().machine; if (!m || !m.state.paused || !R() || !R().dialResume) return;
     const note = m.state.note;
-    let r; try { r = await R().knobResume(); } catch (e) { r = { ok: false, why: 'not resumed' }; }
+    let r; try { r = await R().dialResume(); } catch (e) { r = { ok: false, why: 'not resumed' }; }
     if (r && r.ok === false) return refuse(String(r.why || 'not resumed').slice(0, 30));
     // the driver may wait (a fresh e-stop read, the router spinning up) before it lets go of the pause
     setTimeout(() => { if (m.state.paused) refuse(String(m.state.note && m.state.note !== note ? m.state.note : 'not resumed').slice(0, 30)); else status(true); }, 4000);
   }
   // a press while anything moves: the stop Space and Esc give
-  function stop() { if (R() && R().knobStop) R().knobStop(); status(true); }
+  function stop() { if (R() && R().dialStop) R().dialStop(); status(true); }
   async function plate() {
     const why = whyNot(); if (why) return refuse(why);
     if (S().machine.state.moving) return refuse('still moving');
     K.pl = 'touching'; K.plAt = Date.now(); K.mineAt = Date.now(); status(true);
-    const r = await R().knobPlate();
+    const r = await R().dialPlate();
     K.pl = r.ok ? 'done' : 'fail'; K.plAt = Date.now(); K.plWhy = r.ok ? '' : String(r.why || 'Z not zeroed').slice(0, 44);
     status(true);
   }
@@ -288,7 +292,7 @@
     const m = S() && S().machine; if (!m) return;
     if (m.state.running) return;   // a job is the laptop's: the dial gone never stops it
     const jogging = (K.inflight || Date.now() < K.busyUntil + 500) && m.state.moving;
-    if (jogging || K.pl === 'touching') { if (R() && R().knobStop) R().knobStop(); }
+    if (jogging || K.pl === 'touching') { if (R() && R().dialStop) R().dialStop(); }
   }
   async function drop() {
     stopMine();
@@ -297,11 +301,11 @@
     K.port = null; K.live = false; K.undo = null; K.inflight = false; K.reader = K.writer = null;
     try { if (r) await r.cancel(); } catch (e) { /* gone */ }
     try { if (r) r.releaseLock(); } catch (e) { /* gone */ }
-    // a status line still being written held the writer, so the port never closed and Chrome kept the knob
+    // a status line still being written held the writer, so the port never closed and Chrome kept the dial
     // (the flasher then found it busy): abort what is pending, then let go
     try { if (w) await w.abort(); } catch (e) { /* gone */ }
     try { if (w) w.releaseLock(); } catch (e) { /* gone */ }
-    try { if (p) await p.close(); } catch (e) { console.warn('swarf knob: the port did not close', e); }
+    try { if (p) await p.close(); } catch (e) { console.warn('swarf dial: the port did not close', e); }
     paint();
   }
   const ours = p => { const i = p.getInfo ? p.getInfo() : {}; return i.usbVendorId === VID; };
@@ -318,7 +322,7 @@
     try { p = await navigator.serial.requestPort({ filters: [{ usbVendorId: VID }] }); }
     catch (e) { R() && R().tell('No dial picked. Plug the Swarf Dial in, press connect dial, and pick "USB JTAG/serial debug unit" in the box under the address bar.', 'warn'); return; }
     if (!(await openPort(p))) { R() && R().tell('The dial did not open: another tab or program has it. Close that, then press connect dial again.', 'warn'); return; }
-    // no hello within 2 s: a port, but not running the knob's firmware
+    // no hello within 2 s: a port, but not running the dial's firmware
     setTimeout(() => { if (K.port === p && !K.live) R() && R().tell('That port is not answering as the Swarf Dial: is the dial firmware on it?', 'warn'); }, 2000);
   }
 
@@ -329,7 +333,7 @@
     if (!conn) return;
     if (!K.btn || !conn.contains(K.btn)) {
       K.btn = document.createElement('button');
-      K.btn.className = 'sr-knob';
+      K.btn.className = 'sr-dial';
       K.btn.addEventListener('click', ask);
       conn.insertBefore(K.btn, conn.firstChild);
     }
@@ -340,7 +344,7 @@
     K.btn.style.borderColor = on ? '#3fbf6a' : '';
   }
 
-  // 10 times a second: status out, a silent knob dropped, the chip kept in the header
+  // 10 times a second: status out, a silent dial dropped, the chip kept in the header
   setInterval(() => {
     if (K.port && K.live && Date.now() - K.heard > 1500) { K.live = false; K.inflight = false; K.undo = null; stopMine(); paint(); }
     if (K.undo && Date.now() > K.undo.until) { K.undo = null; status(true); }
@@ -353,12 +357,12 @@
     setTimeout(known, 1500);
   }
 
-  // ?knob=virtual: the knob in the page (swarf-knob-virtual.js), on a port shaped like Web Serial
+  // ?dial=virtual: the dial in the page (swarf-dial-virtual.js), on a port shaped like Web Serial
   try {
-    if (new URLSearchParams(location.search).get('knob') === 'virtual') {
-      const sc = document.createElement('script'); sc.src = 'swarf-knob-virtual.js'; document.head.append(sc);
+    if (new URLSearchParams(location.search).get('dial') === 'virtual') {
+      const sc = document.createElement('script'); sc.src = 'swarf-dial-virtual.js'; document.head.append(sc);
     }
   } catch (e) { /* no URL */ }
 
-  window.SwarfKnob = { state: K, ask, drop, status, whyNot, stepMm, onLine, openVirtual: p => openPort(p) };
+  window.SwarfDial = { state: K, ask, drop, status, whyNot, stepMm, onLine, openVirtual: p => openPort(p) };
 })();
