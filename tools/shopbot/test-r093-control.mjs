@@ -42,7 +42,7 @@ process.on('unhandledRejection', e => unhandled.push(e));
   assert.equal(m.flip.y, true);
   assert.equal(m.homeCfg.x.input, 2, 'a sensor not read back takes the default');
   assert.equal(m.homeCfg.confirmed, false, '...and home asks for it again');
-  assert.equal(m.plateCfg.travel, 60);
+  assert.equal(m.plateCfg.travel, 150);   // an impossible saved travel takes the default (150 since 155)
   assert.equal(m.plateCfg.thickness, 3.0734);
   assert.equal(m.plateCfg.confirmed, true, 'the plate input itself was fine');
   console.log('A18 broken saved settings: defaults, origin repaired and said');

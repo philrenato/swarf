@@ -247,7 +247,7 @@ try {
     await page.evaluate(() => { for (const c of [...document.querySelectorAll('#swarf-run .sr-sheet.on .sr-plate input[type=checkbox]')].slice(0, 3)) c.click(); });
     const again = await page.evaluate(() => { const c = document.querySelector('#swarf-run .sr-sheet.on .sr-circuit'); const g = document.querySelector('#swarf-run .sr-sheet.on .go'); return { shown: !!c && getComputedStyle(c).display !== 'none', open: g && !g.disabled && g.textContent === 'touch off' }; });
     check(!again.shown && again.open, `second touch-off: no touch step, touch off opens with the checks (${JSON.stringify(again)})`);
-    // 10-29: search down, 60 mm by default, raised by hand and kept
+    // 10-29: search down, set by hand and kept (150 mm by default since 155)
     const reach = await page.evaluate(() => {
       const row = [...document.querySelectorAll('#swarf-run .sr-sheet.on .sr-plate-t')].find(r => /search down/.test(r.textContent));
       const inp = row && row.querySelector('input'); const was = inp && inp.value;
@@ -255,8 +255,8 @@ try {
       const m = window.__swarfRun.state.machine;
       return { was, now: m.plateCfg.travel, kept: JSON.parse(localStorage.getItem('swarf-shopbot-plate') || '{}').travel, over: document.querySelector('#swarf-run .sr-sheet.on .sr-plate label span').textContent };
     });
-    check(reach.was === '60' && reach.now === 100 && reach.kept === 100 && /less than 100 mm/.test(reach.over), `search down: 60 by default, 100 typed and kept (${JSON.stringify(reach)})`);
-    await page.evaluate(() => { const m = window.__swarfRun.state.machine; m.setPlateTravel(60); });
+    check(reach.was === '150' && reach.now === 100 && reach.kept === 100 && /less than 100 mm/.test(reach.over), `search down: 150 by default, 100 typed and kept (${JSON.stringify(reach)})`);
+    await page.evaluate(() => { const m = window.__swarfRun.state.machine; m.setPlateTravel(150); });
     await page.evaluate(() => [...document.querySelectorAll('#swarf-run .sr-sheet.on button')].find(b => b.textContent === 'cancel').click());
   }
   const pz = await page.evaluate(() => ({ note: window.__swarfRun.state.machine.state.note, origin: window.__swarfRun.state.machine.origin.z, card: window.__stub.state.pos[2], dro: document.querySelectorAll('.sr-axis .v')[2].textContent }));

@@ -33,8 +33,8 @@
   if (window.SwarfKnob) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-knob.js': '__SWARF_BUILD__' });
   const VID = 0x303A;
-  // step sizes per unit and axis, smallest first: X and Y reach 100 mm (4 in), Z reaches 25 mm (1 in) (Phil 11-30)
-  const STEPS = { in: [0.001, 0.01, 0.1, 0.5, 1, 2, 4], mm: [0.01, 0.1, 1, 10, 50, 100] };
+  // step sizes per unit and axis, smallest first: X and Y reach 250 mm (10 in), Z reaches 25 mm (1 in) (Phil 11-30)
+  const STEPS = { in: [0.001, 0.01, 0.1, 0.5, 1, 2, 4, 10], mm: [0.01, 0.1, 1, 10, 50, 100, 250] };   // X/Y up to 250 mm (Phil 11-30)
   const STEPS_Z = { in: [0.001, 0.01, 0.05, 0.1, 0.5, 1], mm: [0.01, 0.1, 1, 10, 25] };
   // the step the dial starts on, and falls back to after a minute idle or a run: 50 mm (2 in) in X/Y, 1 mm (0.05 in) in Z (Phil 11-30)
   const DEF = { in: [5, 2], mm: [4, 2] };
@@ -96,7 +96,7 @@
       plate: m && m.zZero && !(window.SwarfGrbl && m instanceof window.SwarfGrbl.GrblMachine) ? 1 : 0,
       pl: K.pl === 'done' && Date.now() - K.plAt > 15000 ? '' : K.pl,   // a failed plate stays until the dial says seen
       pw: K.pl === 'fail' ? K.plWhy : '', wid: K.wid,
-      ptr: (() => { const tr = (m && m.plateCfg && m.plateCfg.travel) || 60; return u === 'in' ? `${+(tr / 25.4).toFixed(1)} in` : `${Math.round(tr)} mm`; })(),
+      ptr: (() => { const tr = (m && m.plateCfg && m.plateCfg.travel) || 150; return u === 'in' ? `${+(tr / 25.4).toFixed(1)} in` : `${Math.round(tr)} mm`; })(),
       ov: st ? (air() ? (st.rate || 100) : (st.override || 100)) : 100, ovk: air() ? 'air' : 'feed'
     };
     // the job's path, and where the bit is on it (0..255 in the path's box)

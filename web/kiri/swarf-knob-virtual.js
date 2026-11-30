@@ -12,7 +12,7 @@
   'use strict';
   if (window.SwarfKnobVirtual) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-knob-virtual.js': '__SWARF_BUILD__' });
-  const FW = 'sk00000-015v';
+  const FW = 'sk00000-018v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
     glass:   { bg: '#f1f1f2', pane: '#fafafa', line: '#d3d4d5', ink: '#212223', ink2: '#57585a', accent: '#3e4146', stop: '#c22a1d', tick: '#b1b2b4', onAccent: '#fff', warn: '#805a1e', ok: '#2e7d4f', x: '#e0479a', y: '#3c9230', z: '#0e8aae', hi: '#fff', lo: '#b1b2b4', bevel: false },
@@ -421,9 +421,9 @@
       pill(CX - CHIP_W / 2, CHIP_Y, CHIP_W, CHIP_H, t.pane, big ? t.warn : idleEdge(t), false, big ? 2 : 1);
       shadow(CX - CHIP_W / 2, CHIP_Y, CHIP_W, CHIP_H);
       {
-        const sv = stepStr(V.stepIdx), n = maxStep() + 1, bw = 6, bg = 3, barsW = n * bw + (n - 1) * bg, uw = textW(V.u, 24);
+        const sv = stepStr(V.stepIdx), n = maxStep() + 1, bw = n > 6 ? 5 : 6, bg = n > 6 ? 2 : 3, barsW = n * bw + (n - 1) * bg, uw = textW(V.u, 24);
         let sf = 40, sw = textW(sv, 40);
-        if (barsW + 12 + sw + 6 + uw > CHIP_W - 28) { sf = 24; sw = textW(sv, 24); }
+        if (barsW + 12 + sw + 6 + uw > CHIP_W - 24) { sf = 24; sw = textW(sv, 24); }
         const x0 = CX - (barsW + 12 + sw + 6 + uw) / 2, cy = CHIP_Y + CHIP_H / 2;
         for (let k = 0; k < n; k++) { const h = 8 + Math.floor(k * 26 / Math.max(1, n - 1)); g.fillStyle = k <= V.stepIdx ? stepCol : t.line; g.fillRect(x0 + k * (bw + bg), cy + 17 - h, bw, h); }
         text(sv, x0 + barsW + 12, cy + 2, sf, big ? t.warn : t.ink, 'left');

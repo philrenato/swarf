@@ -55,10 +55,10 @@
   };
   // the Z plate on the shop machine: input 5, reading 0 on contact (1 at rest); plate 0.121 in;
   // first plunge 0.5 in/s, second 0.25 in/s, lift 1.0 in between and after.
-  // travel: swarf stops after 60 mm (search down on the plate card raises it). The card asks for
-  // the bit less than that over the plate, so a seek that misses contact stops short of the spoilboard.
+  // travel: swarf stops after 150 mm (Phil 11-30: 60 was too short; search down on the plate card sets 10-150). The card asks
+  // for the bit less than that over the plate, so a seek that misses contact stops after it.
   // A fresh browser takes the shop's plate as known; machine setup sets another box's plate.
-  const PLATE = { input: 5, hit: 0, thickness: 3.0734, fast: 12.7, slow: 6.35, lift: 25.4, travel: 60, confirmed: true };
+  const PLATE = { input: 5, hit: 0, thickness: 3.0734, fast: 12.7, slow: 6.35, lift: 25.4, travel: 150, confirmed: true };
 
   class DirectMachine extends M.Base {
     constructor(cfg = {}) {
@@ -122,6 +122,7 @@
       if (this.plateClash()) P.confirmed = false;
       if (!num(P.thickness, v => v > 0 && v < 50)) P.thickness = PLATE.thickness;     // setPlateThickness's range
       if (!num(P.travel, v => v >= 10 && v <= 150)) P.travel = PLATE.travel;          // setPlateTravel's
+      if (P.travel === 60) P.travel = PLATE.travel;   // the old default, saved by browsers that never chose it: 150 now
       for (const k of ['fast', 'slow', 'lift']) if (!num(P[k], v => v > 0)) P[k] = PLATE[k];
       if (typeof P.confirmed !== 'boolean') P.confirmed = false;
       // the shop's own plate is known even where it was saved unconfirmed
@@ -725,7 +726,7 @@
       try { localStorage.setItem(PLATE_KEY, JSON.stringify({ input, hit, confirmed, thickness, travel })); } catch (e) { /* private window */ }
       this.set({ plateCfg: { ...this.plateCfg } });
     }
-    // how far the bit comes down looking for the plate, mm (60 by default, more by hand)
+    // how far the bit comes down looking for the plate, mm (150 by default, 10-150 by hand)
     setPlateTravel(t) {
       if (!(t >= 10 && t <= 150)) return false;
       this.plateCfg.travel = t;

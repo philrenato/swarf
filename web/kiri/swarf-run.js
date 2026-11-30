@@ -1873,7 +1873,7 @@ body.swarf-run-open { filter: none !important; }
     const proved = sim || !!(m.plateCfg && m.plateCfg.confirmed);
     let zeroed = false;
     const checks = [
-      ['over', `The bit is over your board, less than ${len((m.plateCfg && m.plateCfg.travel) || 60, 0)} above the plate.`],
+      ['over', `The bit is over your board, less than ${len((m.plateCfg && m.plateCfg.travel) || 150, 0)} above the plate.`],
       ['clip', 'The ground clip is on the black Allen screw on the router\'s side, its wire clear of the bit.'],
       ['under', 'The plate lies flat on the board, right under the bit. Hands clear.']
     ];
@@ -1927,10 +1927,10 @@ body.swarf-run-open { filter: none !important; }
       go.title = go.disabled ? why.textContent : `The bit comes down slowly, touches, lifts, touches again and lifts ${up()}. Any key stops it.`;
     };
     thick.addEventListener('keydown', e => e.stopPropagation());
-    // how far the bit searches down for the plate (60 mm by default, raise it by hand)
+    // how far the bit searches down for the plate (150 mm by default, 10-150 by hand)
     // shown as every length field is (SwarfLength.show), so the number read back is the
     // one stored: 10 mm showed as 0.39 in, which read back as 9.9 mm and was refused
-    const reachShow = () => plateShow((m.plateCfg && m.plateCfg.travel) || 60);
+    const reachShow = () => plateShow((m.plateCfg && m.plateCfg.travel) || 150);
     const reach = h('input', { type: 'text', inputmode: 'decimal', value: reachShow(), title: 'How far the bit comes down looking for the plate' });
     reach.addEventListener('keydown', e => e.stopPropagation());
     reach.addEventListener('change', () => {
