@@ -12,7 +12,7 @@
   'use strict';
   if (window.SwarfKnobVirtual) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-knob-virtual.js': '__SWARF_BUILD__' });
-  const FW = 'sk00000-018v';
+  const FW = 'sk00000-019v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
     glass:   { bg: '#f1f1f2', pane: '#fafafa', line: '#d3d4d5', ink: '#212223', ink2: '#57585a', accent: '#3e4146', stop: '#c22a1d', tick: '#b1b2b4', onAccent: '#fff', warn: '#805a1e', ok: '#2e7d4f', x: '#e0479a', y: '#3c9230', z: '#0e8aae', hi: '#fff', lo: '#b1b2b4', bevel: false },
@@ -361,23 +361,23 @@
       text('connect the machine', CX, 165, 24, t.ink);
       text('in swarf control', CX, 199, 24, t.ink2);
     } else if (f === 'running' || f === 'paused') {
-      const hasPath = V.path && V.path.length >= 4, off = V.ov !== 100, yP = hasPath ? 190 : 130, yF = hasPath ? 222 : 190;
+      const hasPath = V.path && V.path.length >= 4, off = V.ov !== 100, yP = hasPath ? 188 : 130, yF = hasPath ? 220 : 190, alt = Math.floor(ms / 2500) % 2;   // the bottom line takes turns: the press, then that STOP is a touch
       if (hasPath) drawPath(t);
       if (f === 'paused') text('paused', CX, yP, hasPath ? 40 : 56, t.warn);
       else text(`${Math.round(V.pr * 100)}%`, CX, yP, hasPath ? 40 : 72, t.ink);
-      if (f === 'paused') { text('resume starts the router', CX, yF, 24, t.warn); stopPill(244, t); text('hold = resume', CX, 316, 24, t.ok); }
+      if (f === 'paused') { text('hold 2 s = resume', CX, yF, 24, t.ok); stopPill(236, t); text(alt ? 'tap STOP = stop' : 'router comes on', CX, 308, 24, alt ? t.ink2 : t.warn); }
       else {
       const lbl = `${V.ovk === 'air' ? 'air ' : ''}${V.ov}%`, w = textW(lbl, 24);
       if (off) tri(CX - w / 2 - 14, yF, V.ov > 100, t.warn);
       text(lbl, CX, yF, 24, off ? t.warn : t.ink2);
-      stopPill(244, t);
-      text('press = pause', CX, 316, 24, t.ink2);
+      stopPill(236, t);
+      text(alt ? 'tap STOP = stop' : 'press = pause', CX, 308, 24, t.ink2);
       }
     } else if (f === 'touching') {
       text('Z plate', CX, 106, 24, axisCol(2));
       text('touching off', CX, 156, 40, t.ink);
       stopPill(210, t);
-      text('press = stop', CX, 300, 24, t.ink2);
+      text(Math.floor(ms / 2500) % 2 ? 'tap STOP = stop' : 'press = stop', CX, 300, 24, t.ink2);
     } else if (f === 'done') {
       text('Z zero set', CX, 130, 40, axisCol(2));
       text('put the plate', CX, 186, 24, t.ink);
