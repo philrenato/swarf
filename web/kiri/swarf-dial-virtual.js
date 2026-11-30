@@ -1,6 +1,6 @@
 /*
  * Swarf Dial, virtual: the dial in the page, with the same faces, the same input rules and the same
- * JSON lines as its firmware (keep the two in step). It plugs into swarf-dial.js through a port shaped
+ * JSON lines as its firmware, hardware/swarf-dial/swarf_dial/swarf_dial.ino (keep the two in step). It plugs into swarf-dial.js through a port shaped
  * like a Web Serial port, so the link code under test is the code the real dial uses.
  *
  * Opens with ?dial=virtual. Hands: wheel or [ ] = turn one click; Enter / middle of the dial =
