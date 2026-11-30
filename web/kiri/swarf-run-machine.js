@@ -136,10 +136,11 @@
         while (budget > 0 && this.queue.length) {
           const q = this.queue[0];
           const d = Math.hypot(q.x - pos.x, q.y - pos.y, q.z - pos.z);
-          const can = q.speed * budget;
+          const ov = this.state.running ? (this.state.override || 100) / 100 : 1;   // the feed override scales the program, never a jog
+          const can = q.speed * ov * budget;
           if (can >= d) {
             pos.x = q.x; pos.y = q.y; pos.z = q.z;
-            budget -= d / q.speed;
+            budget -= d / (q.speed * ov);
             line = q.line || line;
             this.queue.shift();
           } else {
@@ -246,8 +247,15 @@
       if (plan.from && Math.hypot(p.x - plan.from.x, p.y - plan.from.y, p.z - plan.from.z) > 0.05) { this.set({ note: 'not run: the bit has moved since this plan was made' }); return; }
       this.queue = [];
       this.planHold = plan.hold;
-      this.set({ running: true, paused: false, preview: false, spindle: plan.live, line: 0, toolChange: false, resumeLine: 0, note: 'running' });
+      this.set({ running: true, paused: false, preview: false, spindle: plan.live, line: 0, toolChange: false, resumeLine: 0, note: 'running', override: 100 });   // a dial's feed from the last run never carries over
       for (const st of plan.steps) if (st.move) this.moveTo(st.move, st.feed || 50, st.line);
+    }
+    // the feed override, as on the real drivers: 50 to 150 % in 5 % steps
+    setOverride(pct) {
+      if (!Number.isFinite(+pct)) return this.state.override || 100;
+      const v = Math.max(50, Math.min(150, Math.round(pct / 5) * 5));
+      this.set({ override: v });
+      return v;
     }
     pause() { if (this.state.running) this.set({ paused: true, note: 'paused' }); }
     // the simulator keeps its queue through a pause: nothing to plan again
