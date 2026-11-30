@@ -380,7 +380,7 @@ try {
     await btn('zero x y'); await btn('zero z');   // a zero to keep across the reconnect
     const disc = await page.evaluate(() => { const b = [...document.querySelectorAll('#swarf-run .sr-conn button')].find(b => b.textContent === 'disconnect'); return b && getComputedStyle(b).display !== 'none' ? (b.click(), true) : false; });
     await new Promise(r => setTimeout(r, 400));
-    const after = await page.evaluate(() => ({ c: window.__swarfRun.state.machine.state.connected, btns: [...document.querySelectorAll('#swarf-run .sr-conn button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent) }));
+    const after = await page.evaluate(() => ({ c: window.__swarfRun.state.machine.state.connected, btns: [...document.querySelectorAll('#swarf-run .sr-conn button:not(.sr-knob)')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent) }));   // the dial's own button (swarf-knob.js) is not the machine's
     check(disc && !after.c && after.btns.join() === 'connect', `disconnect: shown while connected, lets go, connect comes back [${after.btns}]`);
     // 10-29 (Phil): not connected, everything that needs the machine greys out
     const grey = await page.evaluate(() => ({ jog: document.querySelector('#swarf-run .sr-jog').classList.contains('offline'), op: getComputedStyle(document.querySelector('#swarf-run .sr-pad')).opacity, cut: document.querySelector('#swarf-run .sr-actions .cut').disabled, conn: getComputedStyle(document.querySelector('#swarf-run .sr-conn')).opacity }));
