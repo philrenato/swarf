@@ -704,6 +704,63 @@
     return (S.sw[id] = can.toDataURL());
   }
 
+  // the picture fill's tile shown 2 x 2, so a seam (if any) shows where the copies meet
+  function pictureHref(f) {
+    const C = T(), pr = { ...C.defaults('picture'), ...(f.params || {}) };
+    const Fd = C.pictureField(pr.img, { lighting: pr.lighting, seam: pr.seam, contrast: pr.contrast });
+    const key = `${pr.lighting}|${pr.seam}|${pr.contrast}|${pr.deep}`;
+    S.picHref = S.picHref || new Map();
+    let byPic = S.picHref.get(Fd);
+    if (byPic && byPic[key]) return byPic[key];
+    const N = 96, half = N / 2, { lo, hi } = skinColors(), dark = pr.deep !== 'light';
+    const can = document.createElement('canvas'); can.width = N; can.height = N;
+    const ctx = can.getContext('2d'), img = ctx.createImageData(N, N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const fx = (i % half) / half * Fd.w, fy = (j % half) / half * Fd.h, v = Fd.F[Math.min(Fd.h - 1, fy | 0) * Fd.w + Math.min(Fd.w - 1, fx | 0)];
+      const t = dark ? v : 1 - v, o = (j * N + i) * 4;
+      img.data[o] = lo[0] + (hi[0] - lo[0]) * t; img.data[o + 1] = lo[1] + (hi[1] - lo[1]) * t; img.data[o + 2] = lo[2] + (hi[2] - lo[2]) * t; img.data[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (!byPic) { if (S.picHref.size > 8) S.picHref.delete(S.picHref.keys().next().value); S.picHref.set(Fd, (byPic = {})); }
+    return (byPic[key] = can.toDataURL());
+  }
+  const SEAM_SAID = { tiles: 'it already tiles', blend: 'edges blended so it tiles', mirror: 'mirrored so it tiles', none: 'repeated as it is: a seam may show' };
+  function pictureRow(img) {
+    const m = curMark(), f = m && m.fill;
+    if (!f) return '';
+    const Fd = T().pictureField(img, { lighting: (f.params || {}).lighting, seam: (f.params || {}).seam, contrast: (f.params || {}).contrast });
+    const name = img && img.name ? img.name : 'a sample: bring your own';
+    return `<div class="sd-row tx-picrow" title="four tiles of the picture; dark cuts deep. Drop a picture here">`
+      + `<img class="tx-picprev" alt="" src="${pictureHref(f)}"><span class="tx-picname">${esc(name)}<br><span class="u">${esc(SEAM_SAID[Fd.seam] || '')}</span></span>`
+      + `<span class="tx-picbtns"><button id="tx-pic-load" title="a PNG, JPEG or WebP: photo, scan or swatch">picture…</button>`
+      + `<button id="tx-pic-fit" title="the tile sized so its finest detail suits the ${esc(bitName(f))}">fit to bit</button></span></div>`;
+  }
+  // a picture file -> the picture fill (the mark becomes a picture if it was another pattern), sized for its bit
+  async function importPicture(file) {
+    const m = curMark(), part = curPart(), C = T();
+    if (!m || !part || !m.fill || m.fill.fill !== 'texture') return say('Pick a texture mark first, then bring the picture.');
+    if (!file || !/^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type)) return say('That is not a picture: bring a PNG, JPEG or WebP.');
+    if (file.size > 40e6) return say('That picture is over 40 MB: save a smaller copy and bring that.');
+    let bmp;
+    try { bmp = await createImageBitmap(file); } catch (e) { return say('That picture would not open.'); }
+    // the canvas shrinks it most of the way; the core finishes with an area average
+    const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    const can = document.createElement('canvas'); can.width = w; can.height = h;
+    const ctx = can.getContext('2d', { willReadFrequently: true }); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    let img;
+    try { img = C.pictureFromPixels(ctx.getImageData(0, 0, w, h).data, w, h, { name: file.name }); } catch (e) { return say('That picture would not open.'); }
+    snap();
+    const f = m.fill, was = f.pattern;
+    if (was !== 'picture') { f.pattern = 'picture'; f.params = C.defaults('picture'); f.depth = f.params.depth; if (!f.bitChosen) { f.tool = C.suggestBit('picture', f.params); delete f.bit; normBit(f); } }
+    const pr = { ...C.defaults('picture'), ...(f.params || {}), img };
+    const fit = C.pictureFit(img, C.fillTool(f), f.depth, { lighting: pr.lighting, seam: pr.seam, contrast: pr.contrast });
+    f.params = { ...pr, depth: f.depth, size: fit.size, smooth: fit.smooth };
+    m.ver++; part.dirty = true;
+    render(); imagesSoon(); checkSoon();
+    say(`${file.name}: ${SEAM_SAID[fit.seam]}; ${LEN.say(fit.size)} a tile for the ${bitName(f)}${fit.smooth ? `, smoothed ${LEN.say(fit.smooth)}: its detail is finer than the bit cuts (a 60° V-bit keeps it, slower)` : ''}.`);
+  }
+
   // ── the card: the part › its marks › the picked mark's texture › how it is cut ──
   function card() {
     const part = curPart(), m = curMark(), C = T();
@@ -713,6 +770,7 @@
     const selRow = (word, id, opts, v, tip) => `<div class="sd-row"${tip ? ` title="${esc(tip)}"` : ''}><span>${word}</span><select id="${id}" aria-label="${esc(word)}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select><span class="u"></span></div>`;
     const paramRow = (q, v) => {
       const id = `tx-p-${q.k}`, word = q.label.toLowerCase();
+      if (q.type === 'image') return pictureRow(v);
       if (q.shuffle) return `<div class="sd-row" title="another arrangement of the same pattern"><span>${word === 'seed' ? 'arrangement' : word}</span><button id="${id}" class="tx-shuffle">shuffle</button></div>`;
       if (q.type === 'select') return selRow(word, id, q.options.map(o => [o, o]), v);
       if (q.type === 'text') return `<div class="sd-row"><span>${word}</span><input id="${id}" class="wide" value="${esc(v)}"></div>`;
@@ -984,8 +1042,24 @@
       b.onmouseenter = () => { if (hint) hint.textContent = b.dataset.hint; };
       b.onmouseleave = () => { if (hint) hint.textContent = hint0; };
     }
+    const pl = $('tx-pic-load');
+    if (pl) pl.onclick = () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+      inp.onchange = () => { if (inp.files && inp.files[0]) importPicture(inp.files[0]); };
+      inp.click();
+    };
+    bind('tx-pic-fit', () => {
+      const pr = { ...C.defaults('picture'), ...(f.params || {}) };
+      const fit = C.pictureFit(pr.img, C.fillTool(f), f.depth, { lighting: pr.lighting, seam: pr.seam, contrast: pr.contrast });
+      set(f => { f.params = { ...pr, depth: f.depth, size: fit.size, smooth: fit.smooth }; });
+      say(`${LEN.say(fit.size)} a tile for the ${bitName(f)}${fit.smooth ? `, smoothed ${LEN.say(fit.smooth)}` : ''}.`);
+    });
+    // a picture dropped on the card: a texture mark takes it as its picture
+    const texNow = () => { const cm = curMark(); return !!(cm && cm.fill && cm.fill.fill === 'texture'); };
+    ui.card.ondragover = e => { if (texNow() && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; } };
+    ui.card.ondrop = e => { const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (texNow() && file && /^image\//.test(file.type)) { e.preventDefault(); e.stopPropagation(); importPicture(file); } };
     for (const q of (f.fill === 'inlay' || f.fill === 'vcarve' ? [] : (pierce ? C.PIERCES : C.PATTERNS)[f.pattern].params)) {
-      if (q.k === 'depth') continue;
+      if (q.k === 'depth' || q.type === 'image') continue;
       bind(`tx-p-${q.k}`, v => {
         if (q.shuffle) {
           const was = (f.params || {})[q.k] ?? q.def;

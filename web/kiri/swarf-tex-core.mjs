@@ -437,6 +437,199 @@ function rdGrowth(style, seed, g) {
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// A picture as a texture: a photo or a texture swatch (fur, bark, a grille) becomes
+// a height field like the patterns below. On import (pictureFromPixels) it is turned gray, shrunk to
+// at most PICTURE_SIDE on its long side and kept as 8-bit levels in the fill's own params, so a saved
+// part, a recipe, the worker and the cut step all carry it with nothing else to fetch. The rest is
+// params, redone when they change (pictureField, cached):
+//   lighting 'even out': the photo's light and shade taken out (a wide blur subtracted), so a lamp
+//     on one side does not tilt the whole carve
+//   seams 'auto': a picture that already tiles is kept; one that does not has its far edge
+//     cross-faded into its near edge (the overlap), so the repeat meets with no step. 'blend' always
+//     does that; 'mirror' flips copies (always meets, reads as a kaleidoscope); 'none' as it came
+//   levels stretched to fill 0..1 (1st to 99th percentile), crisped (contrast), then softened
+//   (smooth, mm, on the tile as it repeats). Distort bends where the tile is read, so the repeat is
+//   harder to see; it never makes a seam (the tile is read continuously).
+export const PICTURE_SIDE = 320;
+const b64enc = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = (s) => { const b = atob(s), u8 = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i); return u8; };
+// rgba (any typed array of w*h*4 bytes) -> gray 0..1, transparent read as white (the board's top)
+function grayOf(rgba, w, h) {
+  const g = new Float32Array(w * h);
+  for (let k = 0; k < w * h; k++) {
+    const o = k * 4, a = rgba[o + 3] / 255, y = (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
+    g[k] = y * a + (1 - a);
+  }
+  return g;
+}
+// area average down to fit maxSide (never up)
+function shrinkGray(g, w, h, maxSide) {
+  const s = Math.min(1, maxSide / Math.max(w, h));
+  if (s >= 1) return { g, w, h };
+  const nw = Math.max(1, Math.round(w * s)), nh = Math.max(1, Math.round(h * s)), out = new Float32Array(nw * nh);
+  for (let j = 0; j < nh; j++) {
+    const y0 = Math.floor(j * h / nh), y1 = Math.max(y0 + 1, Math.floor((j + 1) * h / nh));
+    for (let i = 0; i < nw; i++) {
+      const x0 = Math.floor(i * w / nw), x1 = Math.max(x0 + 1, Math.floor((i + 1) * w / nw));
+      let a = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a += g[y * w + x];
+      out[j * nw + i] = a / ((y1 - y0) * (x1 - x0));
+    }
+  }
+  return { g: out, w: nw, h: nh };
+}
+// what an app keeps: { w, h, levels (base64 bytes, row 0 the picture's top), name }
+export function pictureFromPixels(rgba, w, h, o = {}) {
+  if (!(w >= 1 && h >= 1) || !rgba || rgba.length < w * h * 4) throw new Error('not a picture');
+  const s = shrinkGray(grayOf(rgba, w, h), w, h, o.maxSide || PICTURE_SIDE);
+  const u8 = new Uint8Array(s.w * s.h);
+  for (let k = 0; k < u8.length; k++) u8[k] = Math.round(clamp01(s.g[k]) * 255);
+  return { w: s.w, h: s.h, levels: b64enc(u8), name: String(o.name || 'picture').slice(0, 80) };
+}
+export function pictureOK(img) {
+  return !!(img && img.w >= 4 && img.h >= 4 && img.w * img.h <= 4 * PICTURE_SIDE * PICTURE_SIDE && typeof img.levels === 'string' && img.levels.length >= Math.ceil(img.w * img.h / 3) * 4);
+}
+// box blur, three times (near a gaussian), each axis; wrap: the tile repeats, else edges held
+function blur3(a, w, h, r, wrap) {
+  r = Math.round(r);
+  if (r < 1) return a;
+  let src = Float32Array.from(a), dst = new Float32Array(w * h);
+  const pass = (n, m, at) => {
+    const line = new Float32Array(n), d = 2 * r + 1;
+    for (let q = 0; q < m; q++) {
+      for (let p = 0; p < n; p++) line[p] = src[at(p, q)];
+      const get = wrap ? (p) => line[((p % n) + n) % n] : (p) => line[p < 0 ? 0 : p >= n ? n - 1 : p];
+      let acc = 0;
+      for (let p = -r; p <= r; p++) acc += get(p);
+      for (let p = 0; p < n; p++) { dst[at(p, q)] = acc / d; acc += get(p + r + 1) - get(p - r); }
+    }
+    [src, dst] = [dst, src];
+  };
+  for (let t = 0; t < 3; t++) { pass(w, h, (p, q) => q * w + p); pass(h, w, (p, q) => p * w + q); }
+  return src;
+}
+// how badly the picture's edges meet when it repeats: the step across the wrap, placed between the
+// step to a neighbouring row or column (0: it tiles) and the step to one half the picture away (1: as if
+// two pictures were butted). On raw pixels: a blur would smear the wrap (wrapped) or bend the edge
+// rows (clamped) before it is measured. Tiling fur scores under 0.1, a crop of it 0.8 to 1.2.
+export function seamScore(g, w, h) {
+  const step = (a, b, n, at) => { let e = 0; for (let q = 0; q < n; q++) e += Math.abs(g[at(a, q)] - g[at(b, q)]); return e / n; };
+  const one = (n, m, at) => {
+    let near = 0, far = 0, c = 0;
+    for (let p = 1; p < n - 1; p += Math.max(1, (n / 24) | 0)) { near += step(p, p + 1, m, at); far += step(p, (p + (n >> 1)) % n, m, at); c++; }
+    near /= c; far /= c;
+    return (step(n - 1, 0, m, at) - near) / Math.max(1e-6, far - near);
+  };
+  return Math.max(0, Math.max(one(w, h, (p, q) => q * w + p), one(h, w, (p, q) => p * w + q)));
+}
+// the overlap cross-fade along x: the last b columns fade into the first, the tile b narrower; the
+// two are mixed so their spread stays (a plain mix greys the middle of the fade out)
+function crossX(g, w, h, b) {
+  const nw = w - b, out = new Float32Array(nw * h);
+  let m = 0;
+  for (let k = 0; k < g.length; k++) m += g[k];
+  m /= g.length;
+  for (let j = 0; j < h; j++) for (let x = 0; x < nw; x++) {
+    if (x >= b) { out[j * nw + x] = g[j * w + x]; continue; }
+    const t = (x + 0.5) / b, A = g[j * w + x] - m, B = g[j * w + x + nw] - m;
+    out[j * nw + x] = m + (t * A + (1 - t) * B) / Math.hypot(t, 1 - t);
+  }
+  return out;
+}
+function transpose(g, w, h) { const o = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) o[i * h + j] = g[j * w + i]; return o; }
+export const SEAM_TILES = 0.25;
+const PIC_CACHE = new Map();
+let SAMPLE = null;
+// the picture a picture fill shows before one is brought: wavy strands (made here, so a swatch,
+// a recipe and the gates have one), cut into a tile the same way an imported one is
+function samplePicture() {
+  if (SAMPLE) return SAMPLE;
+  const N = 160, rgba = new Uint8Array(N * N * 4);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = i / 9, y = j / 9, th = 2.2 * fbm2(x / 5, y / 5, { octaves: 2, seed: 11 });
+    const a = (x * Math.cos(th) + y * Math.sin(th)) * 1.1 + 1.2 * fbm2(x / 3, y / 3, { octaves: 2, seed: 4 });
+    const v = clamp01(0.5 + 0.5 * Math.sin(a * TAU / 2) * (0.75 + 0.25 * fbm2(x / 2, y / 2, { seed: 9 })));
+    const o = (j * N + i) * 4; rgba[o] = rgba[o + 1] = rgba[o + 2] = Math.round(v * 255); rgba[o + 3] = 255;
+  }
+  return (SAMPLE = pictureFromPixels(rgba, N, N, { name: 'strands (a sample)' }));
+}
+// the tile: { w, h, F (0..1, 1 = top), seam ('tiles' | 'blend' | 'mirror' | 'none'), score, featurePx }
+export function pictureField(img, o = {}) {
+  if (!pictureOK(img)) img = samplePicture();
+  const key = [o.lighting || 'even out', o.seam || 'auto', +o.contrast || 0, +(o.smoothPx || 0).toFixed(2)].join('|');
+  let byPic = PIC_CACHE.get(img.levels);
+  if (!byPic) { if (PIC_CACHE.size > 6) PIC_CACHE.delete(PIC_CACHE.keys().next().value); PIC_CACHE.set(img.levels, (byPic = new Map())); }
+  if (byPic.has(key)) return byPic.get(key);
+  const u8 = b64dec(img.levels);
+  let w = img.w, h = img.h, g = new Float32Array(w * h);
+  for (let k = 0; k < g.length; k++) g[k] = (u8[k] ?? 255) / 255;
+  if ((o.lighting || 'even out') !== 'keep') {
+    const L = blur3(g, w, h, Math.max(w, h) / 10, false);
+    let m = 0; for (let k = 0; k < g.length; k++) m += L[k]; m /= g.length;
+    for (let k = 0; k < g.length; k++) g[k] = g[k] - L[k] + m;
+  }
+  const score = seamScore(g, w, h);
+  let seam = o.seam || 'auto';
+  if (seam === 'auto') seam = score <= SEAM_TILES ? 'tiles' : 'blend';
+  if (seam === 'blend') {
+    const bx = Math.max(2, Math.round(w * 0.18)), by = Math.max(2, Math.round(h * 0.18));
+    g = crossX(g, w, h, bx); w -= bx;
+    g = transpose(crossX(transpose(g, w, h), h, w, by), h - by, w); h -= by;
+  } else if (seam === 'mirror') {
+    const W = 2 * w, H = 2 * h, m = new Float32Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) m[j * W + i] = g[(j < h ? j : H - 1 - j) * w + (i < w ? i : W - 1 - i)];
+    g = m; w = W; h = H;
+  }
+  // levels: the 1st to 99th percentile fill 0..1
+  let lo = Infinity, hi = -Infinity;
+  for (let k = 0; k < g.length; k++) { if (g[k] < lo) lo = g[k]; if (g[k] > hi) hi = g[k]; }
+  const NB = 1024, hist = new Uint32Array(NB), sp = Math.max(1e-6, hi - lo);
+  for (let k = 0; k < g.length; k++) hist[Math.min(NB - 1, Math.floor((g[k] - lo) / sp * NB))]++;
+  let c = 0, p1 = 0, p99 = NB - 1;
+  for (let b = 0; b < NB; b++) { c += hist[b]; if (c < g.length * 0.01) p1 = b + 1; if (c <= g.length * 0.99) p99 = b + 1; }
+  const a0 = lo + sp * p1 / NB, a1 = Math.max(a0 + 1e-4, lo + sp * p99 / NB);
+  const gain = 1 + 6 * clamp01(+o.contrast || 0), tn = Math.tanh(gain);
+  for (let k = 0; k < g.length; k++) { const t = clamp01((g[k] - a0) / (a1 - a0)); g[k] = 0.5 + 0.5 * Math.tanh(gain * (t - 0.5) * 2) / tn; }
+  if (o.smoothPx > 0.5) g = blur3(g, w, h, o.smoothPx / 1.7, true);
+  // the finest detail, in pixels: half the wavelength of a ripple with this spread and slope
+  let mean = 0, sq = 0, gr = 0;
+  for (let k = 0; k < g.length; k++) mean += g[k];
+  mean /= g.length;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const v = g[j * w + i]; sq += (v - mean) * (v - mean);
+    gr += Math.hypot(g[j * w + (i + 1) % w] - v, g[((j + 1) % h) * w + i] - v);
+  }
+  const sd = Math.sqrt(sq / g.length), featurePx = Math.max(1.5, 2 * Math.SQRT2 * sd / Math.max(1e-6, gr / g.length) * (4 / Math.PI));
+  const out = { w, h, F: g, seam, score, featurePx, name: img.name || 'picture', sample: img === SAMPLE };
+  if (byPic.size > 8) byPic.delete(byPic.keys().next().value);
+  byPic.set(key, out);
+  return out;
+}
+// the picture read at (u, v) mm, the tile `size` mm wide, repeating: 0..1, 1 the top
+function pictureAt(T, size) {
+  const k = T.w / (size * (T.seam === 'mirror' ? 2 : 1)), W = T.w, H = T.h, F = T.F;
+  return (u, v) => {
+    const fx = ((u * k) % W + W) % W, fy = ((-v * k) % H + H) % H, i = Math.floor(fx), j = Math.floor(fy), tx = fx - i, ty = fy - j;
+    const i1 = (i + 1) % W, j1 = (j + 1) % H;
+    return lerp(lerp(F[j * W + i], F[j * W + i1], tx), lerp(F[j1 * W + i], F[j1 * W + i1], tx), ty);
+  };
+}
+// mm per pixel of the tile, for a width of `size` mm
+const picMM = (T, size) => size * (T.seam === 'mirror' ? 2 : 1) / T.w;
+// The tile size that gives the bit a chance: the picture's finest detail made about as wide as the
+// cut the bit makes at the texture's depth (a little under: the bit softens it, the look stays).
+// Past `most` mm the picture is smoothed instead, to what the bit can follow.
+export function pictureFit(img, toolIn, depth = 1.5, o = {}) {
+  const tool = toolIn && toolIn.prof ? toolIn : makeTool(toolIn || 'ball18');
+  const T = pictureField(img, { lighting: o.lighting, seam: o.seam, contrast: o.contrast });
+  const want = 0.7 * tool.widthAt(Math.min(depth, tool.R || depth)), most = o.most || 200, least = o.least || 20;
+  const raw = want / T.featurePx * T.w / (T.seam === 'mirror' ? 2 : 1);
+  const size = Math.max(least, Math.min(most, Math.round(raw / 5) * 5 || least));
+  const mm = picMM(T, size), smooth = raw > most ? Math.round(Math.min(5, want * 0.5) * 10) / 10 : 0;
+  return { size, smooth, featureMM: T.featurePx * mm, wantMM: want, seam: T.seam, score: T.score };
+}
+
 export const PATTERNS = {
   dots: {
     label: 'polka dots', blurb: 'Dimples on a grid or hex lattice.',
@@ -831,15 +1024,39 @@ function seamNear(style, L, angleDeg) {
   };
 }
 
+// your own picture (see "A picture as a texture" above): dark cuts deep by default
+PATTERNS.picture = {
+  label: 'picture', blurb: 'Your own picture, carved and repeated: dark cuts deep, light stays high.',
+  params: [{ k: 'img', label: 'Picture', type: 'image', def: null }, P('size', 'Tile size', 10, 300, 1, 80), S('deep', 'Deepest', ['dark', 'light'], 'dark'),
+    P('depth', 'Depth', 0.2, 6, 0.1, 1.5), P('contrast', 'Contrast', 0, 1, 0.05, 0.3, ''), P('smooth', 'Smooth', 0, 5, 0.1, 0),
+    S('seam', 'Seams', ['auto', 'blend', 'mirror', 'none'], 'auto'), S('lighting', 'Lighting', ['even out', 'keep'], 'even out'),
+    P('warp', 'Distort', 0, 20, 0.5, 0), P('warpSize', 'Distort size', 5, 200, 1, 40), P('seed', 'Seed', 1, 99, 1, 1, '')],
+  build(p) {
+    const size = Math.max(1, +p.size || 80), base = { lighting: p.lighting, seam: p.seam, contrast: p.contrast };
+    let T = pictureField(p.img, base);
+    const mm = picMM(T, size);
+    if (p.smooth > 0) T = pictureField(p.img, { ...base, smoothPx: p.smooth / mm });
+    const at = pictureAt(T, size), dark = p.deep !== 'light';
+    const warp = Math.max(0, +p.warp || 0), ws = Math.max(1, +p.warpSize || 40), o = { octaves: 2, seed: p.seed | 0 };
+    const read = warp > 0 ? (u, v) => at(u + warp * fbm2(u / ws, v / ws, o), v + warp * fbm2(u / ws + 31.7, v / ws - 17.3, o)) : at;
+    const feature = Math.max(T.featurePx * mm, 2 * mm);
+    return {
+      h: dark ? (u, v) => p.depth * (1 - read(u, v)) : (u, v) => p.depth * read(u, v),
+      depth: p.depth, feature, featureLabel: `~${fmt(feature)} mm finest detail`, kind: 'surface',
+      picture: { name: T.name, sample: T.sample, seam: T.seam, score: T.score, tileW: size * (T.seam === 'mirror' ? 2 : 1), tileH: mm * T.h },
+    };
+  },
+};
+
 // The one to three numbers that size each pattern: what a card shows first. The rest (and every
 // seed, which a card can offer as a shuffle) are the pattern's finer points.
 export const BASIC = {
   dots: ['pitch', 'diameter'], dashdot: ['sequence', 'width'], morse: ['text'], ribs: ['pitch', 'width'], knurl: ['pitch'],
   noise: ['scale'], reaction: ['style', 'growth', 'size'], blob: ['size', 'puff', 'span'], waves: ['wavelength'], stone: ['size', 'mortar'], weave: ['thread'], motif: ['shape', 'size'],
-  memphis: ['mix', 'size', 'density'], quilt: ['style', 'size'],
+  memphis: ['mix', 'size', 'density'], quilt: ['style', 'size'], picture: ['img', 'size', 'deep'],
 };
 // one word each, for a swatch's caption
-const SHORT = { dots: 'dots', dashdot: 'dash', morse: 'morse', ribs: 'flutes', knurl: 'knurl', noise: 'noise', reaction: 'react', blob: 'blob', waves: 'waves', stone: 'stone', weave: 'weave', motif: 'repeat', memphis: '80s', quilt: 'quilt' };
+const SHORT = { dots: 'dots', dashdot: 'dash', morse: 'morse', ribs: 'flutes', knurl: 'knurl', noise: 'noise', reaction: 'react', blob: 'blob', waves: 'waves', stone: 'stone', weave: 'weave', motif: 'repeat', memphis: '80s', quilt: 'quilt', picture: 'image' };
 for (const id in PATTERNS) PATTERNS[id].short = SHORT[id] || PATTERNS[id].label;
 for (const [id, ks] of Object.entries(BASIC)) for (const q of PATTERNS[id].params) {
   if (ks.includes(q.k)) q.basic = true;
@@ -1554,6 +1771,9 @@ export function analyze(tex, toolIn, o = {}) {
     const F = tex.feature;
     if (tool.type === 'flat') warnings.push(`A flat end mill leaves stair-steps and flat-bottomed valleys on a curved texture; a ball nose follows the slopes.`);
     if (tool.type !== 'v' && tool.widthAt(Math.min(d, tool.R)) > F * 1.6) notes.push(`The finest detail here is about ${L1(F)} (${featureLabel}); a ${tool.name} rounds over anything narrower than ~${L1(tool.widthAt(Math.min(d, tool.R)))}, so the finest detail softens.`);
+    // a picture's fine detail (fur, grain): a V-bit rastered shallow follows it (measured on fur:
+    // 0.97 against the design at 0.8 mm deep, the 1/8 in ball 0.75 to 0.82), at several times the time
+    if (tex.pattern === 'picture' && tool.type !== 'v' && tool.widthAt(Math.min(d, tool.R)) > F * 1.6) notes.push(`For detail this fine, a 60° V-bit about ${L1(0.8)} deep follows the picture closely; it takes several times as long.`);
   }
   return { finest, widthAtDepth: wAt, warnings, notes, tool };
 }
@@ -1751,6 +1971,8 @@ export function newFill(pattern = 'waves', over = {}) {
 // 90° V along their centerlines. A pocketed or solid fill is rastered, with a bit that fits its lines.
 export function suggestBit(pattern, params = {}) {
   if (pattern === 'knurl') return 'v90';
+  // a picture's detail is fine (fur, grain): the 1/8 in ball follows twice as much of it as the 1/4
+  if (pattern === 'picture') return 'ball18';
   if ((pattern === 'motif' && params.fill !== 'pocket') || (pattern === 'memphis' && params.fill !== 'solid')) return 'v90';
   // memphis filled solid keeps its 2.4 mm lines: no ball cuts them that narrow, a 90° V rasters
   // them to their depth (1.1 mm of relief against 0.4 with the 1/4 in ball)
@@ -2900,7 +3122,7 @@ export function shadeHeight(H, W, Hn, res, colors, inside, depth) {
 }
 
 // A pattern's swatch: an N x N picture of a patch sized to show a few repeats, at its own numbers
-export const SWATCH_SPAN = { dots: 40, dashdot: 52, morse: 60, ribs: 44, knurl: 30, noise: 90, reaction: 60, blob: 60, waves: 90, stone: 70, weave: 44, motif: 50, memphis: 70, quilt: 80 };
+export const SWATCH_SPAN = { dots: 40, dashdot: 52, morse: 60, ribs: 44, knurl: 30, noise: 90, reaction: 60, blob: 60, waves: 90, stone: 70, weave: 44, motif: 50, memphis: 70, quilt: 80, picture: 90 };
 export function swatch(id, N, colors, params) {
   const span = SWATCH_SPAN[id] || 50, res = span / N;
   const tex = texture({ pattern: id, params, transform: { ox: 0, oy: 0 } });
@@ -3683,6 +3905,7 @@ const API = {
   heightGrid, stepoverForScallop, fillStepover, rasterPath, plungeDots, centerlinePath, toolpath, estimateTime, formatTime, analyze, createSim,
   simulate, compare, IDENTITY, encodeRuns, decodeRuns, newGrid, paintWhere, stampDisc, stampStroke, gridCount,
   regionSpec, storeRegion, xfApply, xfInvert, xfThen, xfScale, placeTexture, newFill, suggestBit, FINISHES, FINISH_WORDS, markTexture, pathFor, markToolpath, feedRuns,
+  PICTURE_SIDE, pictureFromPixels, pictureOK, pictureField, pictureFit, seamScore, SEAM_TILES,
   markChecks, markReport, BASIC, shadeHeight, SWATCH_SPAN, swatch,
   clipToPart, edgeDistance, insideReach, controlsFor, splineAt, sampleCurve, paintLoops, fitCurves, curvesCross, rewriteFromCurves, nearestOnCurves,
   partMesh, partMeshSize, autoMeshRes, meshCheck, meshNormals, meshSTL, meshOBJ, meshGLB, meshFile,

@@ -2709,10 +2709,10 @@ body.swarf-run-open .selection-panel, body.swarf-draw-open .selection-panel { di
 }
 /* help, while it is open, sits over the concerns pill rather than under it */
 body:has(#swarf-help-float:not([hidden])) #swarf-concerns { z-index: 80 !important; }
-/* TEX's card on a short window: wider, the swatches two rows of seven, rows closer, so the basic
+/* TEX's card on a short window: wider, the swatches two rows of eight, rows closer, so the basic
    card (time, depth, bit, path) fits without scrolling at 1280 x 720 */
-#swarf-draw.sd-tex .sd-card:has(.tx-compact) { width: 340px; max-height: calc(100vh - 168px); }
-#swarf-draw.sd-tex .tx-sws.tx-compact { grid-template-columns: repeat(7, 1fr); }
+#swarf-draw.sd-tex .sd-card:has(.tx-compact) { width: 372px; max-height: calc(100vh - 168px); }
+#swarf-draw.sd-tex .tx-sws.tx-compact { grid-template-columns: repeat(8, 1fr); }
 #swarf-draw.sd-tex .sd-card:has(.tx-compact) .sd-row { margin: 3px 0; }
 #swarf-draw.sd-tex .sd-card:has(.tx-compact) .tx-more > summary { margin: 4px 0; }
 /* a short window (1024 x 600 and less): the steps panel scrolls as one, so an open step's card is
@@ -2779,3 +2779,10 @@ html body:has(#swarf-size.on) #swarf-right-rail { max-height: calc(100vh - 96px 
    each comes back as it was when simulate ends */
 body:has(#layer-animate:not(.hide)) #swarf-right-rail .set2-group > details > :not(summary),
 body:has(#layer-animate:not(.hide)) #swarf-right-rail .set2-group > .set-header ~ * { display: none !important; }
+/* TEX picture fill: the tile shown 2 x 2 (a seam would show where the copies meet), its name, bring and fit */
+#swarf-draw.sd-tex .tx-picprev { width: 48px; height: 48px; border-radius: 4px; }
+#swarf-draw.sd-tex .tx-picname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 1.3; }
+#swarf-draw.sd-tex .tx-picname .u { opacity: .75; font-size: 11px; }
+#swarf-draw.sd-tex .sd-card .tx-picrow { display: grid !important; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+#swarf-draw.sd-tex .tx-picbtns { display: flex; flex-direction: column; gap: 3px; }
+#swarf-draw.sd-tex .tx-picbtns button { width: 100%; }
