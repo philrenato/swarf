@@ -32,7 +32,7 @@ function page(platform, nav) {
   const win = { navigator: { platform, userAgent: platform, ...nav }, setTimeout, clearTimeout, setInterval, clearInterval, console, performance,
     ReadableStream, WritableStream,
     requestAnimationFrame: f => setTimeout(() => f(performance.now()), 16),
-    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
+    localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } } };
   win.window = win;
   vm.createContext(win);
   for (const f of ['swarf-run-parse.js', 'swarf-run-plan.js', 'swarf-run-machine.js', 'swarf-shopbot-usb.js', 'swarf-shopbot-card.js', 'swarf-shopbot-direct.js'])
@@ -131,6 +131,35 @@ const done = m => new Promise(r => { const t = setInterval(() => { if (!m.state.
   assert.ok(e1 && e1.next, 'the matched list is empty');
   assert.ok(await m.connect(true), `picked from every port, it connects (${m.state.note})`);
   assert.ok(await win.ShopBotLink.known(), 'and it is known next time');
+}
+{ // the shop PC (12-03): a student picks the wrong port from the full list (a Bluetooth one, no USB ids, nothing answers).
+  // Swarf lets go of it and forgets it, so the next press shows every port again and the right pick connects.
+  const card = StubCard();
+  const right = fakePort(card); right.info = {};
+  const wrong = fakePort({ write() {}, set onData(f) {} }); wrong.info = {};
+  let forgot = 0; wrong.forget = async () => { forgot++; granted = granted.filter(p => p !== wrong); };
+  let granted = [], asked = 0, pick = [wrong, right];
+  const win = page('Win32', { serial: { getPorts: async () => granted.slice(), requestPort: async opts => {
+    asked++; if (opts && opts.filters) { const e = new Error('No port selected by the user.'); e.name = 'NotFoundError'; throw e; }
+    const p = pick.shift(); granted.push(p); return p; } } });
+  const m = new win.SwarfRunMachine.DirectMachine({ spinUp: 0.02, timeoutMs: 300 });
+  const e1 = await m.connect(true).catch(e => e);
+  assert.ok(e1 && e1.next && /wrong pick is let go of/.test(e1.message), `first press: the matched list is empty (${e1 && e1.message})`);
+  assert.equal(await m.connect(true), false, 'the wrong port does not connect');
+  assert.ok(forgot === 1 && wrong.closed && /pick another/.test(m.state.note), `the wrong pick is closed and forgotten (${m.state.note})`);
+  assert.equal(win.localStorage.getItem('swarf-shopbot-anyport'), null);
+  assert.equal(await win.ShopBotLink.known(), null, 'nothing is known: the next press shows the list');
+  assert.ok(await m.connect(true), `the next press shows every port again and the right pick connects (${m.state.note})`);
+  assert.equal(asked, 3, 'one chooser per press, no extra matched-list chooser in between');
+  assert.ok(await win.ShopBotLink.known(), 'and the right one is known next time');
+}
+{ // the real box (its USB ids) that does not answer (switched off) is not forgotten
+  const port = fakePort({ write() {}, set onData(f) {} });
+  let forgot = 0; port.forget = async () => { forgot++; };
+  const win = page('Win32', { serial: { getPorts: async () => [port], requestPort: async () => port } });
+  const m = new win.SwarfRunMachine.DirectMachine({ spinUp: 0.02, timeoutMs: 300 });
+  assert.equal(await m.connect(false), false);
+  assert.ok(forgot === 0 && /did not answer/.test(m.state.note), `the ShopBot's own port stays known (${m.state.note})`);
 }
 console.log('serial link: ok');
 process.exit(0);

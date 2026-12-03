@@ -183,6 +183,16 @@
       try { root.localStorage && root.localStorage.setItem(ANY_KEY, '1'); } catch (e) { /* private window */ }
       return new ShopBotSerial(port);
     }
+    // A port picked from the full list that turned out not to be the box: Chrome forgets it and swarf stops
+    // reaching for it, so the next connect shows every port again (else the wrong pick comes back every press).
+    async forgetPick() {
+      if (ShopBotSerial.isBox(this.port)) return false;
+      try { await this.close(); } catch (e) { /* closed */ }
+      try { if (this.port.forget) await this.port.forget(); } catch (e) { /* older Chrome */ }
+      try { root.localStorage && root.localStorage.removeItem(ANY_KEY); } catch (e) { /* private window */ }
+      ShopBotLink.tries = Math.max(ShopBotLink.tries || 0, 1);   // the next press goes straight to every port
+      return true;
+    }
     static anyPicked() { try { return !!(root.localStorage && root.localStorage.getItem(ANY_KEY)); } catch (e) { return false; } }
 
     async open({ baud = 921600, dtr = false, rts = false } = {}) {
@@ -305,7 +315,7 @@
           ShopBotLink.tries = k + 1;
           // nothing listed: say what to check rather than loop (on the shop PC the port shows up
           // once the box is on and ShopBot 3 has let go of it)
-          const why = k === 0 && n.serial ? 'no COM port matched the ShopBot: press connect again to see every serial port, and pick the ShopBot\'s'
+          const why = k === 0 && n.serial ? 'no COM port matched the ShopBot: press connect again to see every serial port, and pick the ShopBot\'s (not a Bluetooth one). A wrong pick is let go of, so you can try another'
             : 'Chrome sees no serial port for the box right now. Check the box is on and its USB cable is in, quit ShopBot 3, then press connect again. On a laptop without ShopBot\'s software, the box needs its USB driver first (help, then search "windows laptop")';
           const err = new Error(why); err.name = 'NotFoundError'; err.next = true; throw err;
         }

@@ -301,6 +301,10 @@
         await link.open();
       } catch (e) {
         await link.close();
+        if (!/COM port is in use/.test(e.message) && link.forgetPick && await link.forgetPick()) {
+          this.set({ note: 'that port would not open, so it is not the ShopBot: press connect and pick another' });
+          return false;
+        }
         this.set({ note: /COM port is in use/.test(e.message)
           ? 'ShopBot 3 or another program has the COM port open: quit it and connect again'
           : /claim|busy|access|in use/i.test(e.message)
@@ -327,6 +331,10 @@
         link.onClose = null;
         this.link = null;
         await link.close();
+        if (link.forgetPick && await link.forgetPick()) {
+          this.set({ connected: false, note: 'no ShopBot answered on that port: press connect and pick another (if it was the right one, switch the box on, pull the red stop buttons out and press the blue reset first)' });
+          return false;
+        }
         // CTS/DSR read 0 on the real box even while it answers, so they say nothing here
         this.set({ connected: false, note: `the box did not answer: switch it on, pull the red stop buttons out, press the blue reset (${e.message})` });
         return false;
