@@ -172,6 +172,11 @@
 #swarf-run .sr-ovr b { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 #swarf-run .sr-ovr button { padding: 4px 12px; }
 #swarf-run .sr-airspeed { padding: 0 12px; }
+#swarf-run .sr-left { padding: 4px 12px 8px; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 12px; }
+#swarf-run .sr-left .big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--swarf-text, #f2ece4); line-height: 1.1; }
+#swarf-run .sr-left .sub { font-size: 13px; color: var(--swarf-text-2, #8a857c); font-variant-numeric: tabular-nums; }
+#swarf-run .sr-left .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--swarf-line-2, #3a1e18); overflow: hidden; }
+#swarf-run .sr-left .bar i { display: block; height: 100%; width: 0; background: var(--swarf-accent, #d02020); transition: width 1s linear; }
 #swarf-run .sr-airspeed input { flex: 1; min-width: 120px; accent-color: var(--swarf-accent, #d02020); }
 #swarf-run .sr-bedmap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; pointer-events: auto; }
 #swarf-run .sr-bedmap svg { width: 64px; height: auto; display: block; }
@@ -814,6 +819,11 @@ body.swarf-run-open { filter: none !important; }
       pause: h('button', { class: 'pause', text: 'pause', title: 'Pause: the router stops, the bit stays put', onclick: pauseResume }),
       stop: h('button', { class: 'stop', text: 'stop', title: 'Stop all motion', onclick: () => { S.userStopped = true; S.machine.stop(); } })
     };
+    // time left while a job runs (tlTick fills it)
+    el.left = h('div', { class: 'sr-left', style: 'display:none' },
+      el.leftBig = h('b', { class: 'big' }), el.leftSub = h('span', { class: 'sub' }),
+      h('div', { class: 'bar' }, el.leftBar = h('i')));
+    el.prog.append(el.left);
     el.prog.append(h('div', { class: 'sr-actions' }, el.btn.trace, el.btn.air, el.btn.cut, el.btn.pause, el.btn.stop));
     // the feed override while a job runs (like the MR-1's): cuts only, 50 to 150 % in 5 % steps
     const ovr = d => { const m = S.machine; if (m && m.setOverride) { m.setOverride(((m.state.override || 100) + d)); refresh(); } };
@@ -1552,21 +1562,78 @@ body.swarf-run-open { filter: none !important; }
     else if (el.need.parentNode !== el.prog) el.prog.insertBefore(el.need, el.fromRow);
   }
 
-  // seconds left in the running program, from its moves at their feeds (rapids at the jog speed)
+  // seconds left in the running program at the speed it runs now: the file's estimate, scaled by the feed override
+  // (a cut) or the air run's speed, and by how the job has really gone so far (TL.ratio)
   function timeLeft() {
+    const r = runSecs();
+    return r ? r.left / speedNow() * TL.ratio : 0;
+  }
+  // the speed the job runs at, as a fraction of the file's feeds
+  function speedNow() {
+    const st = S.machine && S.machine.state;
+    if (!st) return 1;
+    return Math.max(0.1, ((S.job === 'air' ? st.rate : st.override) || 100) / 100);
+  }
+  // the running program in seconds at the file's own feeds: what is left, and what is done
+  function runSecs() {
     const mv = S.runMoves;
-    if (!mv || !mv.length || !S.machine) return 0;
+    if (!mv || !mv.length || !S.machine) return null;
     if (S.runTimes !== mv) {
       const c = S.machine.cfg || {}, jog = (c.rapid && c.rapid.xy) || (c.jog && c.jog.xy) || 100;
       let t = 0; S.runCum = mv.map(m => (t += Math.hypot(m.x - m.x0, m.y - m.y0, m.z - m.z0) / ((m.rapid ? jog : m.feed) || jog)));
       S.runTimes = mv;
     }
-    const total = S.runCum[S.runCum.length - 1], done = S.runCum[Math.max(0, (S.runIdx || 0) - 1)] || 0;
+    // where the job is: the nearest move (the ShopBot's card says no line), or the line the machine reports
+    // (the simulator, the MR-1), whichever is further on
+    const ln = (S.machine.state && S.machine.state.line) || 0;
+    let idx = S.runIdx || 0;
+    if (ln > 0 && mv[idx] && mv[idx].line < ln) { let lo = idx, hi = mv.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (mv[m].line <= ln) lo = m; else hi = m - 1; } idx = lo; }
+    const total = S.runCum[S.runCum.length - 1], done = S.runCum[Math.max(0, idx - 1)] || 0;
     // distance over feed runs short of the machine (speed-ups, bends): scaled to the file's estimate,
     // so a cut starts at the time its card said
     const flat = S.prog && S.prog.parsed.seconds, k = flat > 0 ? Math.min(3, Math.max(1, progSeconds() / flat)) : 1;
-    return k * Math.max(0, total - done) / (((S.machine.state && S.machine.state.rate) || 100) / 100);
+    return { left: k * Math.max(0, total - done), done: k * done };
   }
+
+  // ------------------------------------------------------------ time left, where a student looks (12-03)
+  // Big in the program box (readable from across the shop), and in the tab's title (seen from another
+  // window or the taskbar). Once a minute or so has run, the estimate learns how fast this job really goes.
+  const TL = { real: 0, exp: 0, at: 0, done: null, ratio: 1, title: null };
+  function clockAt(s) {
+    const d = new Date(Date.now() + s * 1000);
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function tlTick() {
+    const st = S.machine && S.machine.state, running = !!(st && st.running && S.runMoves);
+    if (!running) {
+      if (TL.title !== null) { document.title = TL.title; TL.title = null; }
+      TL.real = TL.exp = TL.at = 0; TL.done = null; TL.ratio = 1;
+      if (el.left) el.left.style.display = 'none';
+      return;
+    }
+    const r = runSecs(); if (!r) return;
+    const now = performance.now();
+    if (TL.at && !st.paused && TL.done !== null) {
+      TL.real += (now - TL.at) / 1000;
+      TL.exp += Math.max(0, r.done - TL.done) / speedNow();
+      // after 45 s of moves, lean toward what the machine really takes (within half to twice the estimate)
+      if (TL.exp > 45) TL.ratio += (Math.min(2, Math.max(0.5, TL.real / TL.exp)) - TL.ratio) * 0.1;
+    }
+    TL.at = now; TL.done = r.done;
+    const left = timeLeft(), word = mins(left);
+    const job = { trace: 'trace', air: 'air cut', preview: 'preview' }[S.job] || 'cutting';
+    if (TL.title === null) TL.title = document.title;
+    document.title = st.paused ? `paused · ${word} left — swarf` : `${word} left · ${job} — swarf`;
+    if (el.left) {
+      el.left.style.display = '';
+      el.left.dataset.s = Math.round(left);   // seconds, for the probe
+      el.leftBig.textContent = left ? `${word} left` : 'finishing';
+      el.leftSub.textContent = st.paused ? 'paused: the clock waits' : left ? `done about ${clockAt(left)}${speedNow() !== 1 ? ` at ${Math.round(speedNow() * 100)}%` : ''}` : '';
+      const all = r.done + r.left;
+      el.leftBar.style.width = `${all > 0 ? Math.min(100, 100 * r.done / all) : 0}%`;
+    }
+  }
+  setInterval(tlTick, 1000);
 
   // the file's time as the machine takes it: the estimate export, simulate and the step cards give
   // (swarf-estimate.js: speed-ups, slow-downs at bends, the router's spin-up), worked out once a file
