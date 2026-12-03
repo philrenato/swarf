@@ -78,7 +78,7 @@
     if (V.lastU !== V.u) { V.lastU = V.u; V.stepI = [V.defS, V.defSZ]; }
     V.plate = !!s.plate; if ((s.pl || '') !== V.pl) { V.pl = s.pl || ''; if (V.pl === 'done') V.plDoneSeen = false; if (V.pl === 'fail') V.plFailSeen = false; }
     V.plWhy = s.pw || '';
-    V.ptr = s.ptr || '2 in'; V.ov = s.ov || 100; V.ovk = s.ovk || 'feed';
+    V.ptr = s.ptr || '2 in'; V.ov = s.ov || 100; V.ovk = s.ovk || 'feed'; V.tl = s.tl || ''; V.te = s.te || '';
     V.pr = (s.pr || 0) / 1000; V.px = s.px == null ? -1 : s.px; V.py = s.py == null ? -1 : s.py;
     if (s.pid && s.pid !== V.pathId && s.pid !== V.pid) out({ k: 'path' });
     V.pid = s.pid || 0;
@@ -282,7 +282,7 @@
   function dot(x, y, r, col) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = col; g.fill(); }
   function tri(x, y, up, col) { g.beginPath(); if (up) { g.moveTo(x - 6, y + 5); g.lineTo(x + 6, y + 5); g.lineTo(x, y - 6); } else { g.moveTo(x - 6, y - 5); g.lineTo(x + 6, y - 5); g.lineTo(x, y + 6); } g.closePath(); g.fillStyle = col; g.fill(); }
   // the job's path, done in the accent (3 px), to-do in secondary ink, the bit a dot
-  const PB = 104, PBX = CX - PB / 2, PBY = 64;   // clear of the header
+  const PB = 96, PBX = CX - PB / 2, PBY = 60;   // clear of the header, and of the time left under it
   function drawPath(t) {
     const p = V.path; if (!p || p.length < 4) return;
     const n = p.length / 2, done = Math.floor(V.pr * n), sc = PB / 255;
@@ -359,17 +359,29 @@
       text('connect the machine', CX, 165, 24, t.ink);
       text('in swarf control', CX, 199, 24, t.ink2);
     } else if (f === 'running' || f === 'paused') {
-      const hasPath = V.path && V.path.length >= 4, off = V.ov !== 100, yP = hasPath ? 188 : 130, yF = hasPath ? 220 : 190, alt = Math.floor(ms / 2500) % 2;   // the bottom line takes turns: the press, then that STOP is a touch
+      // the big line is the time left (the rim and the LEDs show how far along); under it when it ends, or the feed once changed
+      const hasPath = V.path && V.path.length >= 4, off = V.ov !== 100, alt = Math.floor(ms / 2500) % 2;   // the bottom line takes turns
+      const fit = (str, w, ...px) => px.find(p => textW(str, p) <= w) || px[px.length - 1];
+      const fd = `${V.ovk === 'air' ? 'air' : 'feed'} ${V.ov}%`;
+      const feedLine = y => { tri(CX - textW(fd, 24) / 2 - 14, y, V.ov > 100, t.warn); text(fd, CX, y, 24, t.warn); };
       if (hasPath) drawPath(t);
-      if (f === 'paused') text('paused', CX, yP, hasPath ? 40 : 56, t.warn);
-      else text(`${Math.round(V.pr * 100)}%`, CX, yP, hasPath ? 40 : 72, t.ink);
-      if (f === 'paused') { text('hold 2 s = resume', CX, yF, 24, t.ok); stopPill(236, t); text(alt ? 'tap STOP = stop' : 'router comes on', CX, 308, 24, alt ? t.ink2 : t.warn); }
-      else {
-      const lbl = `${V.ovk === 'air' ? 'air ' : ''}${V.ov}%`, w = textW(lbl, 24);
-      if (off) tri(CX - w / 2 - 14, yF, V.ov > 100, t.warn);
-      text(lbl, CX, yF, 24, off ? t.warn : t.ink2);
-      stopPill(236, t);
-      text(alt ? 'tap STOP = stop' : 'press = pause', CX, 308, 24, t.ink2);
+      if (f === 'paused') {
+        text('paused', CX, hasPath ? 182 : 130, hasPath ? 40 : 56, t.warn);
+        text('hold 2 s = resume', CX, hasPath ? 214 : 190, 24, t.ok);
+        stopPill(232, t);
+        text(alt ? 'tap STOP = stop' : 'router comes on', CX, 304, 24, alt ? t.ink2 : t.warn);
+      } else {
+        if (hasPath) {
+          const big = V.tl ? `${V.tl} left` : `${Math.round(V.pr * 100)}%`;
+          text(big, CX, 182, fit(big, 280, 40, 24), t.ink);
+          if (off) feedLine(214); else if (V.te) text(`done ${V.te}`, CX, 214, 24, t.ink2);
+        } else {
+          if (V.tl) { text(V.tl, CX, 116, fit(V.tl, 290, 72, 56, 40), t.ink); text(V.te ? `left, done ${V.te}` : 'left', CX, 170, 24, t.ink2); }
+          else text(`${Math.round(V.pr * 100)}%`, CX, 130, 72, t.ink);
+          if (off) feedLine(204);
+        }
+        stopPill(232, t);
+        text(alt ? 'tap STOP = stop' : 'press = pause', CX, 304, 24, t.ink2);
       }
     } else if (f === 'touching') {
       text('Z plate', CX, 106, 24, axisCol(2));

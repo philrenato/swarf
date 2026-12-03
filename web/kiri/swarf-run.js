@@ -3476,5 +3476,7 @@ body.swarf-run-open { filter: none !important; }
   // the Swarf Dial (swarf-dial.js) zeroes through control's own zero and reads units the way control does
   window.__swarfRun = { open, close, forget, loadProgram, card, tell: (t, c) => tell(t, c), state: S, view: () => view, preview: PV,
     zero: axes => doZero(axes), refresh: () => refresh(), inch: () => inch(),
-    dialPlate, dialStop, dialJob, dialPause, dialResume, jogSpeed: () => setJogSpeed() };
+    dialPlate, dialStop, dialJob, dialPause, dialResume, jogSpeed: () => setJogSpeed(),
+    // the running job's time left in words and the clock it ends at (the dial and the phone show it)
+    dialLeft: () => { const st = S.machine && S.machine.state; if (!(st && st.running && S.runMoves)) return null; const t = timeLeft(); return t > 0 ? { tl: mins(t), te: clockAt(t) } : null; } };
 })();

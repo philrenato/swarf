@@ -7,7 +7,7 @@ draws the same faces; keep it in step with `swarf_dial/swarf_dial.ino`.
 ## dial → swarf
 | line | meaning |
 |---|---|
-| `{"k":"hello","dev":"swarf-dial","fw":"sk00000-020"}` | the answer to `{"t":"hi"}`, and before the first status |
+| `{"k":"hello","dev":"swarf-dial","fw":"sk00000-021"}` | the answer to `{"t":"hi"}`, and before the first status |
 | `{"k":"ping"}` | every 500 ms; after 1.5 s of silence Swarf lets go of the dial and stops a jog or touch off the dial started (never a job) |
 | `{"k":"jog","a":"x","i":1,"n":1}` | one detent: axis, index into `steps` (X/Y) or `stepsz` (Z), +1/-1. Swarf drops it while a step still moves or is being handed to the machine. It refuses an X/Y step over 10 mm (0.5 in) with Z under 10 mm above its zero, and a Z step that ends below the zero (fine steps at most 1 mm under) |
 | `{"k":"zero","a":"z"}` | a 1.3 s hold (not within 1 s of a jog or a move: then a press is a stop): control's own zero for that axis. The dial flashes only once Swarf's status says the undo is open |
@@ -27,7 +27,8 @@ draws the same faces; keep it in step with `swarf_dial/swarf_dial.ino`.
   - It looks like `{"t":"s","st":"idle|moving|running|paused|off","m":"ShopBot|MR-1|sim","u":"in|mm","x":"1.250","y":..,"z":..,`
     `"zx":1,"zy":1,"zz":0,"steps":["0.01","0.1","1","10","50","100","250"],"stepsz":["0.01","0.1","1","10","25"],"sd":4,"sdz":2,`
     `"skin":"swarf|glass|classic","why":"a refusal","wid":12,"undo":"z","plate":1,"ptr":"150 mm","pl":"|touching|done|fail","pw":"why it failed",`
-    `"ov":100,"ovk":"feed|air","pid":7,"pr":0..1000,"px":0..255,"py":0..255}`
+    `"ov":100,"ovk":"feed|air","pid":7,"pr":0..1000,"px":0..255,"py":0..255,"tl":"7 min","te":"2:13 PM"}`
+  - `tl`/`te` only while a job runs: the time left at the speed it runs now, and the clock it ends at. The running face shows them big, with the progress on the rim.
   - Positions are work positions in Swarf's units (3 places in inches).
   - `sd`/`sdz` are the default step indexes. The dial starts on them, takes them again when the units change, and falls back to them after a minute idle or a run.
   - A `why` shows for 4 s, and again on each new `wid`.

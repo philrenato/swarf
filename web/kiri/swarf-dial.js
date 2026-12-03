@@ -103,6 +103,9 @@
       ptr: (() => { const tr = (m && m.plateCfg && m.plateCfg.travel) || 150; return u === 'in' ? `${+(tr / 25.4).toFixed(1)} in` : `${Math.round(tr)} mm`; })(),
       ov: st ? (air() ? (st.rate || 100) : (st.override || 100)) : 100, ovk: air() ? 'air' : 'feed'
     };
+    // the job's time left, in words, and when it ends by the clock
+    const left = s && R() && R().dialLeft ? R().dialLeft() : null;
+    if (left) { msg.tl = left.tl; msg.te = left.te; }
     // the job's path, and where the bit is on it (0..255 in the path's box)
     const j = path();
     if (j) {

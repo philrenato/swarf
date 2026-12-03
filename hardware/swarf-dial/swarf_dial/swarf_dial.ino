@@ -25,7 +25,7 @@
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
 
-#define FW "sk00000-020"
+#define FW "sk00000-021"
 
 static constexpr int PIN_RAIL1 = 1, PIN_RAIL2 = 2, PIN_POWER_LED = 40, PIN_BL = 46;
 static constexpr int PIN_ENC_A = 45, PIN_ENC_B = 42, PIN_ENC_SW = 41;
@@ -82,6 +82,7 @@ static uint32_t mix(uint32_t a, uint32_t b, float k) {
 static uint16_t c565(uint32_t c) { return lgfx::color565((c >> 16) & 255, (c >> 8) & 255, c & 255); }
 
 // ---------- link state (what Swarf last said) ----------
+static char sTl[16] = "", sTe[12] = "";   // the job's time left and the clock it ends at, from Swarf
 static char sState[12] = "off", sMachine[12] = "", sUnits[4] = "in", sWhy[48] = "", sPl[12] = "", sPw[48] = "", sPtr[12] = "2 in", sOvk[6] = "feed";
 static char sPos[3][16] = {"0.0000", "0.0000", "0.0000"};
 // the step lists, from Swarf (X/Y and Z apart); these are only the defaults until the first status
@@ -102,8 +103,8 @@ static int stepI[2] = {4, 2};
 #define stepIdx (stepI[axis == 2 ? 1 : 0])
 static uint32_t stopUntil = 0;      // a press within this window after a jog (or while moving) is a stop, nothing else
 static uint32_t zeroPendMs = 0;     // a zero sent, waiting for Swarf to say it took
-static uint32_t stopArmMs = 0;
-static uint32_t pressHeld = 0;      // a short press made while a finger was still on the glass      // a touch on STOP, waiting 150 ms to see it isn't the start of a press
+static uint32_t stopArmMs = 0;     // a touch on STOP, waiting 150 ms to see it isn't the start of a press
+static uint32_t pressHeld = 0;      // a short press made while a finger was still on the glass
 static bool stepMode = false;   // the step button was tapped: the ring sizes the step, a press goes back to jogging
 static int tickTurn = 0;            // the rim ticks move one tick per click
 static float zeroHold = 0, undoHold = 0;
@@ -188,6 +189,7 @@ static void onLine(const char* s, uint32_t ms) {
   if (jStr(s, "pl", v, sizeof sPl) && strcmp(v, sPl)) { strcpy(sPl, v); if (!strcmp(sPl, "done")) plDoneSeen = false; if (!strcmp(sPl, "fail")) plFailSeen = false; }
   jStr(s, "pw", sPw, sizeof sPw);
   jStr(s, "ptr", sPtr, sizeof sPtr); jStr(s, "ovk", sOvk, sizeof sOvk);
+  if (!jStr(s, "tl", sTl, sizeof sTl)) sTl[0] = 0; if (!jStr(s, "te", sTe, sizeof sTe)) sTe[0] = 0;
   ov = jInt(s, "ov", 100); pr = jInt(s, "pr", 0); px = jInt(s, "px", -1); py = jInt(s, "py", -1);
   int np = jInt(s, "pid", 0);
   if (np && np != pathId && np != pid) Serial.println("{\"k\":\"path\"}");   // ask once for a new path
@@ -242,7 +244,7 @@ static constexpr int CX = 180, CY = 180;
 static constexpr int PILL_Y = 232, PILL_H = 60, PILL_GAP = 6;
 static constexpr int CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
 static constexpr int PLX = 105, PLY = 56, PLW = 150, PLH = 40;
-static constexpr int PB = 104, PBX = CX - PB / 2, PBY = 64;   // clear of the header
+static constexpr int PB = 96, PBX = CX - PB / 2, PBY = 60;   // clear of the header, and of the time left under it
 // classic's square corners need narrower pills to stay off the ticks
 static int pillW() { return T().bevel ? 72 : 78; }
 static int pillX(int a) { return CX - (pillW() * 3 + PILL_GAP * 2) / 2 + a * (pillW() + PILL_GAP); }
@@ -296,6 +298,12 @@ static void pill(int x, int y, int w, int h, uint32_t fill, uint32_t edge, bool 
 static void text(const char* s, int x, int y, const lgfx::IFont* f, uint32_t col, textdatum_t d = middle_center) {
   fb.setFont(f); fb.setTextDatum(d); fb.setTextColor(c565(col)); fb.drawString(s, x, y);
 }
+// the largest of these fonts the words fit in, w px wide
+static const lgfx::IFont* fit(const char* s, int w, const lgfx::IFont* a, const lgfx::IFont* b, const lgfx::IFont* c) {
+  fb.setFont(a); if (fb.textWidth(s) <= w) return a;
+  fb.setFont(b); if (fb.textWidth(s) <= w) return b;
+  return c;
+}
 // up to three lines of at most n characters, broken at spaces, centred on y
 static void text2(const char* s, int n, int y, int dy, const lgfx::IFont* f, uint32_t col) {
   char ln[3][48]; int k = 0, L = strlen(s), i = 0;
@@ -318,7 +326,6 @@ static void drawPath(const Theme& t) {
   }
   if (px >= 0 && py >= 0 && px <= 255 && py <= 255) fb.fillCircle(PBX + px * PB / 255, PBY + PB - py * PB / 255, 5, c565(t.accent));
 }
-// STOP: a pill with a ring mark, never the e-stop's mushroom
 // STOP: a pill with a ring mark, never the e-stop's mushroom; a touch on it stops (as the press does)
 static constexpr int STOP_W = 230, STOP_H = 56;
 static void stopPill(int y, const Theme& t) {
@@ -406,25 +413,39 @@ static void draw(uint32_t ms) {
       text("in swarf control", CX, 199, &fonts::DejaVu24, t.ink2);
       break;
     case F_RUN: case F_PAUSE: {
+      // the big line is the time left (the rim and the LEDs show how far along); under it when it ends, or the feed
+      // once it is changed (said as feed, so it never reads as the job's progress)
       bool hasPath = pathN >= 4, off = ov != 100;
-      int yP = hasPath ? 188 : 130, yF = hasPath ? 220 : 190;
-      // the bottom line takes turns: what the press (or hold) does, then that STOP is a touch
-      bool alt = (ms / 2500) % 2;
+      bool alt = (ms / 2500) % 2;   // the bottom line takes turns: what the press (or hold) does, then that STOP is a touch
       if (hasPath) drawPath(t);
-      if (f == F_PAUSE) text("paused", CX, yP, hasPath ? &fonts::DejaVu40 : &fonts::DejaVu56, t.warn);
-      else { snprintf(b, sizeof b, "%d%%", pr / 10); text(b, CX, yP, hasPath ? &fonts::DejaVu40 : &fonts::DejaVu72, t.ink); }
+      char fd[24]; snprintf(fd, sizeof fd, "%s %d%%", strcmp(sOvk, "air") ? "feed" : "air", ov);
+      auto feedLine = [&](int y) {
+        fb.setFont(&fonts::DejaVu24); int w = fb.textWidth(fd);
+        int x = CX - w / 2 - 14; if (ov > 100) fb.fillTriangle(x - 6, y + 5, x + 6, y + 5, x, y - 6, c565(t.warn)); else fb.fillTriangle(x - 6, y - 5, x + 6, y - 5, x, y + 6, c565(t.warn));
+        text(fd, CX, y, &fonts::DejaVu24, t.warn);
+      };
       if (f == F_PAUSE) {
-        text("hold 2 s = resume", CX, yF, &fonts::DejaVu24, t.ok);
-        stopPill(236, t);
-        text(alt ? "tap STOP = stop" : "router comes on", CX, 308, &fonts::DejaVu24, alt ? t.ink2 : t.warn);
+        text("paused", CX, hasPath ? 182 : 130, hasPath ? &fonts::DejaVu40 : &fonts::DejaVu56, t.warn);
+        text("hold 2 s = resume", CX, hasPath ? 214 : 190, &fonts::DejaVu24, t.ok);
+        stopPill(232, t);
+        text(alt ? "tap STOP = stop" : "router comes on", CX, 304, &fonts::DejaVu24, alt ? t.ink2 : t.warn);
         break;
       }
-      snprintf(b, sizeof b, "%s%d%%", strcmp(sOvk, "air") ? "" : "air ", ov);
-      fb.setFont(&fonts::DejaVu24); int w = fb.textWidth(b);
-      if (off) { int x = CX - w / 2 - 14, yy = yF; if (ov > 100) fb.fillTriangle(x - 6, yy + 5, x + 6, yy + 5, x, yy - 6, c565(t.warn)); else fb.fillTriangle(x - 6, yy - 5, x + 6, yy - 5, x, yy + 6, c565(t.warn)); }
-      text(b, CX, yF, &fonts::DejaVu24, off ? t.warn : t.ink2);
-      stopPill(236, t);
-      text(alt ? "tap STOP = stop" : "press = pause", CX, 308, &fonts::DejaVu24, t.ink2);
+      if (hasPath) {
+        if (sTl[0]) snprintf(b, sizeof b, "%s left", sTl); else snprintf(b, sizeof b, "%d%%", pr / 10);
+        text(b, CX, 182, fit(b, 280, &fonts::DejaVu40, &fonts::DejaVu24, &fonts::DejaVu24), t.ink);
+        if (off) feedLine(214);
+        else if (sTe[0]) { snprintf(b, sizeof b, "done %s", sTe); text(b, CX, 214, &fonts::DejaVu24, t.ink2); }
+      } else {
+        if (sTl[0]) {
+          text(sTl, CX, 116, fit(sTl, 290, &fonts::DejaVu72, &fonts::DejaVu56, &fonts::DejaVu40), t.ink);
+          if (sTe[0]) snprintf(b, sizeof b, "left, done %s", sTe); else snprintf(b, sizeof b, "left");
+          text(b, CX, 170, &fonts::DejaVu24, t.ink2);
+        } else { snprintf(b, sizeof b, "%d%%", pr / 10); text(b, CX, 130, &fonts::DejaVu72, t.ink); }
+        if (off) feedLine(204);
+      }
+      stopPill(232, t);
+      text(alt ? "tap STOP = stop" : "press = pause", CX, 304, &fonts::DejaVu24, t.ink2);
       break;
     }
     case F_TOUCH:
