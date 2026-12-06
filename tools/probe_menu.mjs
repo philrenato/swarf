@@ -1,7 +1,7 @@
 // The right-click menu (Phil 11-02: "consider what might be appropriate for right click features
 // ala Unreason. Maybe people could get to rotate etc that way?"). With a real mouse: a right-click
 // on a part lists its rows and picks it; turn right 90° swaps its width and length; turn it over
-// keeps it on the bed; stand it on its side, then lay it flat; leave it out unticks it in objects;
+// keeps it on the bed; rotate on its side, then lay it flat; leave it out unticks it in objects;
 // a press on a row runs it; Escape and a click away close the menu; a right-DRAG pans and opens
 // nothing; the empty bed has its own rows. A touch long press opens it too.
 //   node tools/probe_menu.mjs [url]
@@ -46,7 +46,7 @@ try {
   await rightClick(at.x, at.y);
   const r1 = await rows();
   console.log('   part rows:', r1.join(' · '));
-  check(['stand it on its side', 'turn left 90°', 'turn right 90°', 'turn it over', 'mirror', 'duplicate', 'leave it out of this run', 'delete'].every(l => r1.includes(l)), 'a right-click on the part lists its rows');
+  check(['lay it flat', 'rotate on its side', 'turn left 90°', 'turn right 90°', 'turn it over', 'mirror', 'duplicate', 'leave it out of this run', 'delete'].every(l => r1.includes(l)), 'a right-click on the part lists its rows');
   check(await page.evaluate(() => window.kiri.api.selection.widgets().length === 1), 'and picks it');
   check(await page.evaluate(() => document.activeElement && document.activeElement.closest('.swarf-ctx') !== null), 'the first row has the keyboard');
   await page.screenshot({ path: `${OUT}-part.png` });
@@ -59,7 +59,7 @@ try {
   await rightClick(at2.x, at2.y); await press('turn it over');
   const s2 = await size();
   check(Math.abs(s2.z - s0.z) < 0.5 && Math.abs(s2.minz - s0.minz) < 0.5, `turned over it is as thick and still on the bed (${s2.z} mm, bottom at ${s2.minz} as before ${s0.minz})`);
-  await rightClick(at2.x, at2.y); await press('stand it on its side');
+  await rightClick(at2.x, at2.y); await press('rotate on its side');
   const s3 = await size();
   check(s3.tilted && Math.abs(s3.z - Math.min(s0.x, s0.y)) < 0.5, `stood on its long edge: tilted, as tall as it was wide (${s3.z} mm high)`);
   const at3 = await page.evaluate(() => { const THREE = window.THREE, w = window.kiri.api.widgets.all()[0], { camera, renderer } = window.moto.space.internals(); const b = new THREE.Box3().setFromObject(w.mesh), c = b.getCenter(new THREE.Vector3()).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (c.x + 1) / 2 * r.width, y: r.top + (1 - c.y) / 2 * r.height }; });
@@ -74,12 +74,12 @@ try {
   const at4 = await page.evaluate(() => { const THREE = window.THREE, w = window.kiri.api.widgets.all()[0], { camera, renderer } = window.moto.space.internals(); const b = new THREE.Box3().setFromObject(w.mesh), c = b.getCenter(new THREE.Vector3()).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (c.x + 1) / 2 * r.width, y: r.top + (1 - c.y) / 2 * r.height }; });
   await rightClick(at4.x, at4.y);
   const r4 = await rows();
-  check(!s4b.tilted && s4b.z > s0.z + 1 && r4[0] === 'lay it flat' && !r4.includes('stand it on its side'), `a part that came in standing: lay it flat comes first (${s4b.z} mm high; ${r4.slice(0, 2)})`);
+  check(!s4b.tilted && s4b.z > s0.z + 1 && r4[0] === 'lay it flat' && r4[1] === 'rotate on its side', `a part that came in standing: lay it flat comes first (${s4b.z} mm high; ${r4.slice(0, 2)})`);
   await press('lay it flat');
   const s4c = await size();
   check(!s4c.tilted && Math.abs(s4c.z - s0.z) < 0.5, `laid flat: ${s4c.z} mm thick, as it was`);
   await rightClick(at4.x, at4.y);
-  check((await rows()).includes('stand it on its side'), 'flat now: the row offers stand it on its side again');
+  check((await rows()).includes('rotate on its side'), 'flat now: rotate on its side is still beside lay it flat');
   await page.keyboard.press('Escape');
   await rightClick(at3.x, at3.y); await press('leave it out of this run');
   const s5 = await size();

@@ -2592,6 +2592,7 @@ html #swarf-draw.sd-tex .sd-card .sd-row.sd-slid input.sd-slide { min-width: 60p
 html body .swarf-ctx button { all: unset; box-sizing: border-box; display: block; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
   background: none !important; border: 0 !important; box-shadow: none !important; outline: none !important; font: inherit; color: inherit; text-transform: none; letter-spacing: 0; }
 html body .swarf-ctx button:hover, html body .swarf-ctx button:focus { background: rgba(208, 32, 32, 0.11) !important; color: var(--swarf-accent, #c01d14); }
+html body .swarf-ctx button[disabled] { opacity: 0.45; cursor: default; pointer-events: none; }
 html body .swarf-ctx button.danger { color: var(--swarf-accent, #c01d14); }
 html[data-skin="glass"] .swarf-ctx, html[data-skin="classic"] .swarf-ctx { background: rgba(251, 251, 250, 0.95); color: #1e1f20; }
 @media (pointer: coarse) { html body .swarf-ctx button { padding: 10px 12px; } }

@@ -120,12 +120,13 @@
     const tilted = list.some(p => p.meta && p.meta.tilted);
     const upright = !tilted && list.length === 1 && standing(w);
     const items = [
-      // first: the common case is a part that came in standing up
+      // both ways, side by side: lay it flat (greyed when it already lies flat) and rotate on its side
       tilted
         ? { label: 'lay it flat', title: 'back the way it last lay flat', run: () => { for (const p of list) if (p.meta && p.meta.tilted) layFlat(p); said(`${who} lies flat again.`); } }
         : upright
           ? { label: 'lay it flat', title: 'a quarter turn onto its widest side', run: () => { layDown(w); said(`${who} lies flat.`); } }
-          : { label: 'stand it on its side', title: 'a quarter turn onto its long edge: to cut into that edge', run: () => { standOnEdge(w); said(`${who} stands on its long edge. Lay it flat from here again.`); } },
+          : { label: 'lay it flat', title: 'it already lies flat', disabled: true },
+      { label: 'rotate on its side', title: 'a quarter turn onto its long edge: to cut into that edge', run: () => { standOnEdge(w); said(`${who} is on its long edge. Lay it flat to turn it back.`); } },
       { label: 'turn left 90°', title: 'a quarter turn counterclockwise, seen from above', run: () => { turn(0, 0, Math.PI / 2); said(`Turned ${who} a quarter left.`); } },
       { label: 'turn right 90°', title: 'a quarter turn clockwise, seen from above', run: () => { turn(0, 0, -Math.PI / 2); said(`Turned ${who} a quarter right.`); } },
       { label: 'turn it over', title: 'upside down, its bottom on top: to cut its other side', run: () => { turn(0, Math.PI, 0); said(`Turned ${who} over: its other side is on top.`); } },
@@ -208,6 +209,7 @@
       b.textContent = it.label;
       if (it.title) b.title = it.title;
       if (it.danger) b.classList.add('danger');
+      if (it.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
       b.onclick = () => { close(); try { it.run(); } catch (e) { console.warn('swarf menu:', e); } };
       menu.append(b);
     }
@@ -216,7 +218,7 @@
     const r = menu.getBoundingClientRect(), W = innerWidth, H = innerHeight;
     menu.style.left = Math.max(8, Math.min(x, W - r.width - 8)) + 'px';
     menu.style.top = Math.max(8, Math.min(y, H - r.height - 8)) + 'px';
-    const first = menu.querySelector('button');
+    const first = menu.querySelector('button:not([disabled])');
     if (first) first.focus({ preventScroll: true });
     return true;
   }
