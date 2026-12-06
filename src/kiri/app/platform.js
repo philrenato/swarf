@@ -1306,7 +1306,7 @@ function load_files(files, group) {
                 setTimeout(() => {
                     try {
                         const n = api.widgets.all().includes(sw) && sw.meta.vertices / 3 <= 1000000 ? api.selection.pieces(sw).length : 0;
-                        if (n > 1) api.show.alert(`${name} holds ${n} separate solids: right-click it › separate the parts to pick each on its own`, 10);
+                        if (n > 1 && !api.selection.uneven(sw)) api.show.alert(`${name} holds ${n} separate solids: right-click it › separate the parts to pick each on its own`, 10);
                     } catch (e) { /* no count: no sentence */ }
                 }, 400);
             } else if (isobj) {
@@ -1810,6 +1810,12 @@ function stlUnitsFlush() {
     ready();
     ok.onclick = () => { if (!owed().length) { api.modal.hold(); api.modal.hide(); } };
     api.modal.show('any');
+    // once the units are settled: a file whose pieces sit at different heights becomes a part per piece
+    const settle = () => {
+        if (api.modal.visible && api.modal.visible()) { setTimeout(settle, 300); return; }
+        for (const r of list) try { api.selection.level(r.w); } catch (e) { /* left as one part */ }
+    };
+    setTimeout(settle, 300);
     if (owed().length) api.modal.hold(() => owed().length > 0, () => {
         for (const [i, r] of list.entries()) {
             const box = $(`stl-f${i}-${rnd}`);

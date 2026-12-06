@@ -392,10 +392,13 @@ function rotate(x, y, z) {
     if (!api.view.is_arrange()) {
         return;
     }
+    const turned = widgets();
     for_groups(w => w.rotate(x, y, z));
     selection.update_bounds();
     api.platform.update_bounds();
     api.event.emit('selection.rotate', {x, y, z});
+    // swarf: pieces a turn left at different heights each become a part on the bed
+    for (const w of turned) level(w);
     api.space.auto_save();
     selection.update_info();
     space.update();
@@ -716,6 +719,51 @@ function separate(w) {
 }
 
 /**
+ * swarf: one part holding solids whose bottoms are not on one level (a standing file laid flat, an
+ * STL with a plate raised a little) cannot be cut as one part: its stock is the whole stack, every
+ * piece is cut to the lowest bottom and its tabs sit at the bed, under the raised pieces.
+ */
+function uneven(w) {
+    if (separable(w) !== 'pieces') return false;
+    const arr = w.getGeoVertices({ unroll: true }), list = pieces(w);
+    if (list.length > 500) return false;
+    let lo = Infinity, hi = -Infinity;
+    const boxes = list.map(tris => {
+        const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity];
+        for (const t of tris) for (let k = 0; k < 9; k += 3) {
+            const o = t * 9 + k, x = arr[o], y = arr[o + 1], z = arr[o + 2];
+            if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (z < b[2]) b[2] = z;
+            if (x > b[3]) b[3] = x; if (y > b[4]) b[4] = y;
+        }
+        if (b[2] < lo) lo = b[2];
+        if (b[2] > hi) hi = b[2];
+        return b;
+    });
+    if (hi - lo <= 0.01) return false;
+    // pieces that overlap from above (lettering on a plate, a part inside another's hole) belong
+    // together: only pieces side by side on the bed are taken apart
+    const E = 0.01;
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a[0] < b[3] - E && b[0] < a[3] - E && a[1] < b[4] - E && b[1] < a[4] - E) return false;
+    }
+    return true;
+}
+
+/**
+ * swarf: such a part becomes one part per piece, each on the bed (separate), and says so.
+ * @returns {{ n: number } | null} null: nothing done
+ */
+function level(w) {
+    if (!w || !api.widgets.all().includes(w) || !uneven(w)) return null;
+    const name = String(w.meta.file || 'the part');
+    const r = separate(w);
+    if (!r || r.n < 2) return null;
+    api.show.alert(`${name}: its ${r.n} pieces sat at different heights, so each is its own part now, on the bed`, 10);
+    return r;
+}
+
+/**
  * Export selected widgets to STL or OBJ format.
  * If multiple widgets, applies position offsets in STL format.
  * @param {string} [format="stl"] - Export format: "stl" or "obj"
@@ -967,6 +1015,8 @@ export const selection = {
     pieces,
     separable,
     separate,
+    uneven,
+    level,
     mirror,
     move,
     rotate,

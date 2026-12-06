@@ -52,6 +52,7 @@
     w.rotate(flat.multiply(now.invert()));
     const a = api();
     try { a.selection.update_bounds(); a.platform.update_bounds(); a.space.auto_save(); a.selection.update_info(); window.moto.space.update(); } catch (e) { /* no workspace */ }
+    try { if (a.selection.level) a.selection.level(w); } catch (e) { /* left as one part */ }
   }
 
   // a part standing up (the common case is a file whose XY came in vertical): taller than
