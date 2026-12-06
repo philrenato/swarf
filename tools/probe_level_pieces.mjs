@@ -1,5 +1,5 @@
-// Pieces at different heights (a student 12-05: one STL of flat plates, laid flat, cut one plate short and put
-// its tabs below the bed): one part whose solids sit side by side with bottoms on different levels becomes a
+// Pieces at different heights: one part whose solids sit side by side with bottoms on different levels
+// (cut as one, its stock is the whole stack and its tabs sit at the bed under the raised pieces) becomes a
 // part per solid, each on the bed.
 //   - one STL of three plates, one 1.5 mm higher: after the units card, three parts, each its own
 //     thickness, each bottom on the bed; with rough and auto tabs every tab starts at the bed and every

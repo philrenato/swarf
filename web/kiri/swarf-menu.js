@@ -28,6 +28,8 @@
   const busy = () => ['swarf-draw-open', 'swarf-tex-open', 'swarf-run-open'].some(c => document.body.classList.contains(c));
   const CLEAR_SAY = 'Press clear to change the parts.';
   const said = t => { const a = api(); try { a.event.alerts(true); a.show.alert(t, 5); } catch (e) { /* no alerts */ } };
+  // after a turn: unless the part was separated into its pieces (that says why itself)
+  const saidOn = (w, t) => { try { if (api().widgets.all().includes(w)) said(t); } catch (e) { /* no alerts */ } };
 
   // the part under the pointer, by the view's own camera
   function partAt(x, y) {
@@ -123,14 +125,14 @@
     const items = [
       // both ways, side by side: lay it flat (greyed when it already lies flat) and rotate on its side
       tilted
-        ? { label: 'lay it flat', title: 'back the way it last lay flat', run: () => { for (const p of list) if (p.meta && p.meta.tilted) layFlat(p); said(`${who} lies flat again.`); } }
+        ? { label: 'lay it flat', title: 'back the way it last lay flat', run: () => { for (const p of list) if (p.meta && p.meta.tilted) layFlat(p); saidOn(w, `${who} lies flat again.`); } }
         : upright
-          ? { label: 'lay it flat', title: 'a quarter turn onto its widest side', run: () => { layDown(w); said(`${who} lies flat.`); } }
+          ? { label: 'lay it flat', title: 'a quarter turn onto its widest side', run: () => { layDown(w); saidOn(w, `${who} lies flat.`); } }
           : { label: 'lay it flat', title: 'it already lies flat', disabled: true },
-      { label: 'rotate on its side', title: 'a quarter turn onto its long edge: to cut into that edge', run: () => { standOnEdge(w); said(`${who} is on its long edge. Lay it flat to turn it back.`); } },
-      { label: 'turn left 90°', title: 'a quarter turn counterclockwise, seen from above', run: () => { turn(0, 0, Math.PI / 2); said(`Turned ${who} a quarter left.`); } },
-      { label: 'turn right 90°', title: 'a quarter turn clockwise, seen from above', run: () => { turn(0, 0, -Math.PI / 2); said(`Turned ${who} a quarter right.`); } },
-      { label: 'turn it over', title: 'upside down, its bottom on top: to cut its other side', run: () => { turn(0, Math.PI, 0); said(`Turned ${who} over: its other side is on top.`); } },
+      { label: 'rotate on its side', title: 'a quarter turn onto its long edge: to cut into that edge', run: () => { standOnEdge(w); saidOn(w, `${who} is on its long edge. Lay it flat to turn it back.`); } },
+      { label: 'turn left 90°', title: 'a quarter turn counterclockwise, seen from above', run: () => { turn(0, 0, Math.PI / 2); saidOn(w, `Turned ${who} a quarter left.`); } },
+      { label: 'turn right 90°', title: 'a quarter turn clockwise, seen from above', run: () => { turn(0, 0, -Math.PI / 2); saidOn(w, `Turned ${who} a quarter right.`); } },
+      { label: 'turn it over', title: 'upside down, its bottom on top: to cut its other side', run: () => { turn(0, Math.PI, 0); saidOn(w, `Turned ${who} over: its other side is on top.`); } },
       { label: 'mirror', title: 'flipped left to right', run: () => { a.selection.mirror(); said(`Mirrored ${who}.`); } },
       { label: 'duplicate', title: 'a copy beside it', run: () => a.selection.duplicate() },
       { label: 'copies…', title: 'rows and columns of it, with a gap', run: () => window.__swarfSize && window.__swarfSize.copies() },
@@ -227,7 +229,7 @@
   // the keys a menu answers to: up, down, Home, End, Escape (Enter and space press the row)
   document.addEventListener('keydown', e => {
     if (menu) {
-      const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      const bs = [...menu.querySelectorAll('button:not([disabled])')], i = bs.indexOf(document.activeElement);
       if (e.key === 'Escape') { close(); e.preventDefault(); e.stopPropagation(); return; }
       const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: bs.length - 1 }[e.key];
       if (go !== undefined) { bs[(go + bs.length) % bs.length].focus(); e.preventDefault(); e.stopPropagation(); }
