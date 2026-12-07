@@ -96,6 +96,16 @@
     return 'ShopBot';
   }
 
+  // what each turn of the ring does, per axis X Y Z: dn = what moves, dl = turned left, dr = turned right (the dial draws them as arrows).
+  // ShopBot and sim: the table comes toward storage (right) or the wall (left), the router goes to the wall (right) or the shop (left).
+  // MR-1's orientation is not known here, so it says the sign only.
+  function dirWords() {
+    const n = machineName();
+    if (n === 'MR-1') return { dn: ['', '', ''], dl: ['X-', 'Y-', 'down'], dr: ['X+', 'Y+', 'up'] };
+    if (!n) return { dn: ['', '', ''], dl: ['', '', ''], dr: ['', '', ''] };
+    return { dn: ['table', 'router', 'bit'], dl: ['to wall', 'to shop', 'down'], dr: ['to storage', 'to wall', 'up'] };
+  }
+
   // ---------------------------------------------------------------- swarf → dial
   function status(force) {
     if (!K.writer || !K.live) return;   // not heard: say nothing, so the dial falls to "no link" instead of looking live
@@ -113,7 +123,8 @@
       pl: K.pl === 'done' && Date.now() - K.plAt > 15000 ? '' : K.pl,   // a failed plate stays until the dial says seen
       pw: K.pl === 'fail' ? K.plWhy : '', wid: K.wid,
       ptr: (() => { const tr = (m && m.plateCfg && m.plateCfg.travel) || 150; return u === 'in' ? `${+(tr / 25.4).toFixed(1)} in` : `${Math.round(tr)} mm`; })(),
-      ov: st ? (air() ? (st.rate || 100) : (st.override || 100)) : 100, ovk: air() ? 'air' : 'feed'
+      ov: st ? (air() ? (st.rate || 100) : (st.override || 100)) : 100, ovk: air() ? 'air' : 'feed',
+      ...dirWords()
     };
     // the job's time left, in words, and when it ends by the clock
     const left = s && R() && R().dialLeft ? R().dialLeft() : null;

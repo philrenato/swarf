@@ -4,6 +4,7 @@
 // and the stops. Still being tested.
 //
 // Made to be used at the machine with the laptop turned away: everything it needs is said on the dial.
+//   turn              arrows either side of the top mark say which way each turn moves (words from Swarf, per axis)
 //   turn              a gear per step button: 0.01 / 0.1 / 1 = exact steps, one per click, none lost; slow / med / fast = keep
 //                     turning and it keeps moving, it stops when the turning stops (Swarf banks the clicks); a click back = stop
 //   press             next axis           swipe left / right   next / previous axis        tap X Y Z   that axis
@@ -31,7 +32,7 @@
 static USBCDC DialSerial;
 #define Serial DialSerial
 
-#define FW "sk00000-024"
+#define FW "sk00000-025"
 
 static constexpr int PIN_RAIL1 = 1, PIN_RAIL2 = 2, PIN_POWER_LED = 40, PIN_BL = 46;
 static constexpr int PIN_ENC_A = 45, PIN_ENC_B = 42, PIN_ENC_SW = 41;
@@ -90,6 +91,8 @@ static uint16_t c565(uint32_t c) { return lgfx::color565((c >> 16) & 255, (c >> 
 // ---------- link state (what Swarf last said) ----------
 static char sTl[16] = "", sTe[12] = "";   // the job's time left and the clock it ends at, from Swarf
 static char sState[12] = "off", sMachine[12] = "", sUnits[4] = "in", sWhy[48] = "", sPl[12] = "", sPw[48] = "", sPtr[12] = "2 in", sOvk[6] = "feed";
+// what each turn does, per axis X Y Z (dn: what moves, dl: turned left, dr: turned right); empty = no arrow on that side
+static char sDn[3][12], sDl[3][12], sDr[3][12];
 static char sPos[3][16] = {"0.0000", "0.0000", "0.0000"};
 // the step lists, from Swarf (X/Y and Z apart); these are only the defaults until the first status
 static char sSteps[8][10] = {"0.01", "0.1", "1", "slow", "med", "fast"}, sStepsZ[8][10] = {"0.01", "0.1", "1", "slow", "fast"};
@@ -153,6 +156,20 @@ static int jList(const char* s, const char* key, char (*out)[10]) {
   }
   return k;
 }
+// a list of up to three short words ("to storage" is 10 characters: jList's 9 would cut it); none sent = all empty
+static void jWords(const char* s, const char* key, char (*out)[12]) {
+  for (int k = 0; k < 3; k++) out[k][0] = 0;
+  char pat[16]; snprintf(pat, sizeof pat, "\"%s\":[", key);
+  const char* p = strstr(s, pat); if (!p) return;
+  p += strlen(pat);
+  for (int k = 0; k < 3 && *p && *p != ']'; k++) {
+    while (*p == ',' || *p == ' ') p++;
+    if (*p != '"') break;
+    p++; int i = 0; while (*p && *p != '"' && i < 10) out[k][i++] = *p++;
+    out[k][i] = 0; while (*p && *p != '"') p++;
+    if (*p == '"') p++;
+  }
+}
 static void jSteps(const char* s) {
   int n = jList(s, "steps", sSteps); if (n) nS = n;
   int z = jList(s, "stepsz", sStepsZ); if (z) nSZ = z; else if (n) nSZ = max(1, nS - 1);
@@ -192,6 +209,7 @@ static void onLine(const char* s, uint32_t ms) {
     if (t != themeIdx) { themeIdx = t; prefs.putUChar("skin", t); }
   }
   jSteps(s);
+  jWords(s, "dn", sDn); jWords(s, "dl", sDl); jWords(s, "dr", sDr);
   hasPlate = jInt(s, "plate", 0);
   if (jStr(s, "pl", v, sizeof sPl) && strcmp(v, sPl)) { strcpy(sPl, v); if (!strcmp(sPl, "done")) plDoneSeen = false; if (!strcmp(sPl, "fail")) plFailSeen = false; }
   jStr(s, "pw", sPw, sizeof sPw);
@@ -250,7 +268,7 @@ static constexpr int CX = 180, CY = 180;
 // the face is round: each row is as wide as the glass allows at its height, clear of the rim and the ticks
 static constexpr int PILL_Y = 232, PILL_H = 60, PILL_GAP = 6;
 static constexpr int CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
-static constexpr int PLX = 105, PLY = 56, PLW = 150, PLH = 40;
+static constexpr int PLX = 130, PLY = 56, PLW = 100, PLH = 40;
 static constexpr int PB = 96, PBX = CX - PB / 2, PBY = 60;   // clear of the header, and of the time left under it
 // classic's square corners need narrower pills to stay off the ticks
 static int pillW() { return T().bevel ? 72 : 78; }
@@ -355,6 +373,42 @@ static int italicText(const char* s, int x, int y, const lgfx::IFont* f, uint32_
   uint16_t c = c565(col); int y0 = y - h / 2;
   for (int r = 0; r < h; r++) { int sh = (h - 1 - r) * 22 / 100; for (int i = 0; i < w; i++) if (itl.readPixel(i, r)) fb.drawPixel(x + i + sh, y0 + r, c); }
   return w - 8;
+}
+// which way each turn goes, said on the rim either side of the 12 o'clock index (jog face only). Right = the ring turned clockwise.
+// Angles in degrees, 0 = 3 o'clock; the left side is the right mirrored (-180 - a). The same numbers in the virtual dial.
+static constexpr int ARR_R = 150, ARR_W = 6, ARR_A0 = -62, ARR_A1 = -36, ARR_HEAD = 10;
+static void arrowShape(int side, uint32_t col) {
+  auto m = [&](float a) { return side > 0 ? a : -180 - a; };
+  auto P = [&](float a, int r, int& x, int& y) { float d = m(a) * DEG_TO_RAD; x = CX + lroundf(cosf(d) * r); y = CY + lroundf(sinf(d) * r); };
+  uint16_t c = c565(col);
+  int lo = ARR_R - ARR_W / 2, hi = ARR_R + ARR_W / 2;
+  if (side > 0) fb.fillArc(CX, CY, hi, lo, ARR_A0, ARR_A1, c); else fb.fillArc(CX, CY, hi, lo, m(ARR_A1), m(ARR_A0), c);
+  int bx, by, cx, cy, tx, ty; P(ARR_A1, ARR_R + ARR_HEAD, bx, by); P(ARR_A1, ARR_R - ARR_HEAD, cx, cy); P(ARR_A1 + 11, ARR_R, tx, ty);
+  fb.fillTriangle(bx, by, tx, ty, cx, cy, c);
+}
+static void jogArrows(uint32_t ms, bool mute, const Theme& t, uint32_t ac, bool label) {
+  const char* w[2] = {sDl[axis], sDr[axis]};   // [0] = left, [1] = right
+  bool flash = ms - flashMs < 160;
+  uint32_t col = mute || stepMode ? t.ink2 : ac;
+  for (int i = 0; i < 2; i++) {
+    if (!w[i][0]) continue;   // an older Swarf says nothing: no arrow
+    int side = i ? 1 : -1;
+    arrowShape(side, flash && !mute && flashDir == side ? mix(col, t.ink, 0.5f) : col);
+  }
+  if (!label) return;
+  // the words, inside each arrow: what moves (18, grey) over where it goes (24, the axis colour; 18 when 24 does not fit);
+  // on Z beside the plate button, the one word
+  bool z = plateDrawn; const char* name = sDn[axis];
+  int yD = z ? PLY + PLH / 2 + 1 : 88, yN = 64, px = 24;
+  fb.setFont(&fonts::DejaVu24);
+  for (int i = 0; i < 2; i++) if (w[i][0]) { float dy = (float)(CY - (yD + 12)); int lim = (int)sqrtf(143.0f * 143 - dy * dy); if (14 + fb.textWidth(w[i]) > lim) px = 18; }
+  for (int i = 0; i < 2; i++) {
+    if (!w[i][0]) continue;
+    int side = i ? 1 : -1, x = CX + side * (z ? PLW / 2 + 4 : 14);
+    textdatum_t dl = side > 0 ? middle_left : middle_right;
+    text(w[i], x, yD, px == 24 ? &fonts::DejaVu24 : &fonts::DejaVu18, mute ? t.ink2 : ac, dl);
+    if (name[0] && !z) text(name, x, yN, &fonts::DejaVu18, t.ink2, dl);
+  }
 }
 static void header(uint32_t ms, const Theme& t) {
   bool live = linked(ms);
@@ -501,6 +555,7 @@ static void draw(uint32_t ms) {
       // the top band: a refusal (seen because the band is usually empty), else the Z plate button
       if (sWhy[0] && ms - whyMs < 4000) text2(sWhy, 15, 83, 26, &fonts::DejaVu24, t.warn);
       else if (plateChip()) { plateDrawn = true; pill(PLX, PLY, PLW, PLH, t.pane, axisCol(2), false); shadow(PLX, PLY, PLW, PLH); text("Z plate", CX, PLY + PLH / 2 + 1, &fonts::DejaVu24, axisCol(2)); }
+      jogArrows(ms, mute, t, ac, !(sWhy[0] && ms - whyMs < 4000));
       // the axis and where it is: as big as the glass allows; a long number drops the letter before the size
       char L[2] = {(char)('X' + axis), 0};
       fb.setFont(&fonts::DejaVu56); int vw = fb.textWidth(sPos[axis]);

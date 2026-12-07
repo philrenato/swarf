@@ -11,7 +11,7 @@
   'use strict';
   if (window.SwarfDialVirtual) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial-virtual.js': '__SWARF_BUILD__' });
-  const FW = 'sk00000-024v';
+  const FW = 'sk00000-025v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
     glass:   { bg: '#f1f1f2', pane: '#fafafa', line: '#d3d4d5', ink: '#212223', ink2: '#57585a', accent: '#3e4146', stop: '#c22a1d', tick: '#b1b2b4', onAccent: '#fff', warn: '#805a1e', ok: '#2e7d4f', x: '#e0479a', y: '#3c9230', z: '#0e8aae', hi: '#fff', lo: '#b1b2b4', bevel: false },
@@ -20,7 +20,7 @@
   // layout: the firmware's numbers
   // the face is round: each row is as wide as the glass allows at its height, clear of the rim and the ticks
   const CX = 180, CY = 180, PILL_Y = 232, PILL_H = 60, PILL_GAP = 6, CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
-  const PLATE = { x: 105, y: 56, w: 150, h: 40 };
+  const PLATE = { x: 130, y: 56, w: 100, h: 40 };
   // classic's square corners need narrower pills to stay off the ticks
   const pillW = () => (T().bevel ? 72 : 78);
   const pillX = a => CX - (pillW() * 3 + PILL_GAP * 2) / 2 + a * (pillW() + PILL_GAP);
@@ -31,7 +31,7 @@
     zeroed: [false, false, false], why: '', whyMs: 0, heard: 0,
     axis: 0, stepI: [3, 3], defS: 3, defSZ: 3, lastU: '', stopUntil: 0, zeroPendMs: 0, stepMode: false, tickTurn: 0, zeroHold: 0, zeroSentMs: 0, undoUntil: 0, flashMs: 0, flashDir: 0, lastClickMs: 0,
     btn: false, fired: false, btnT0: 0, mutedUntil: 0,
-    plate: false, pl: '', plWhy: '', q: -1, qMs: 0, plDoneSeen: false, plFailSeen: false, wid: 0, jogMuteUntil: 0, swSeenMs: -1e9, undoHold: 0, zeroFlashMs: -1e9, lostRun: false, wasLive: false, lastFace: 'nolink', leds: Array(8).fill('#000'), ov: 100, ovk: 'feed', pr: 0, pid: 0, px: -1, py: -1, path: null, pathId: 0
+    plate: false, pl: '', plWhy: '', q: -1, qMs: 0, plDoneSeen: false, plFailSeen: false, wid: 0, dn: ['', '', ''], dl: ['', '', ''], dr: ['', '', ''], jogMuteUntil: 0, swSeenMs: -1e9, undoHold: 0, zeroFlashMs: -1e9, lostRun: false, wasLive: false, lastFace: 'nolink', leds: Array(8).fill('#000'), ov: 100, ovk: 'feed', pr: 0, pid: 0, px: -1, py: -1, path: null, pathId: 0
   };
   // the step, kept per axis family: Z never inherits an X/Y step (as the firmware's stepI)
   Object.defineProperty(V, 'stepIdx', { get() { return V.stepI[V.axis === 2 ? 1 : 0]; }, set(v) { V.stepI[V.axis === 2 ? 1 : 0] = v; } });
@@ -77,6 +77,8 @@
     // the defaults (10 mm X/Y, 1 mm Z): taken on the first status and when the units change
     if (s.sd != null) V.defS = s.sd; if (s.sdz != null) V.defSZ = s.sdz;
     if (V.lastU !== V.u) { V.lastU = V.u; V.stepI = [V.defS, V.defSZ]; }
+    // what each turn does, per axis: the words for the arrows (none from an older Swarf: no arrows)
+    for (const k of ['dn', 'dl', 'dr']) V[k] = [0, 1, 2].map(i => (Array.isArray(s[k]) && typeof s[k][i] === 'string' ? s[k][i] : '').slice(0, 10));
     V.plate = !!s.plate; if ((s.pl || '') !== V.pl) { V.pl = s.pl || ''; if (V.pl === 'done') V.plDoneSeen = false; if (V.pl === 'fail') V.plFailSeen = false; }
     V.plWhy = s.pw || '';
     V.ptr = s.ptr || '2 in'; V.ov = s.ov || 100; V.ovk = s.ovk || 'feed'; V.tl = s.tl || ''; V.te = s.te || '';
@@ -295,6 +297,40 @@
     }
     if (V.px >= 0 && V.py >= 0 && V.px <= 255 && V.py <= 255) dot(PBX + V.px * sc, PBY + PB - V.py * sc, 5, t.accent);
   }
+  // which way each turn goes, said on the rim either side of the 12 o'clock index (jog face only).
+  // Right = the ring turned clockwise. Angles in degrees, 0 = 3 o'clock; the left side is the right mirrored (-180 - a).
+  const ARR = { r: 150, w: 6, a0: -62, a1: -36, head: 10 };
+  const arrowShape = (side, col) => {
+    const m = a => (side > 0 ? a : -180 - a), P = (a, r) => [CX + Math.cos(m(a) * Math.PI / 180) * r, CY + Math.sin(m(a) * Math.PI / 180) * r];
+    const lo = ARR.r - ARR.w / 2, hi = ARR.r + ARR.w / 2;
+    if (side > 0) arc(hi, lo, ARR.a0, ARR.a1, col); else arc(hi, lo, m(ARR.a1), m(ARR.a0), col);
+    const b = P(ARR.a1, ARR.r + ARR.head), c = P(ARR.a1, ARR.r - ARR.head), tip = P(ARR.a1 + 11, ARR.r);
+    g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(tip[0], tip[1]); g.lineTo(c[0], c[1]); g.closePath(); g.fillStyle = col; g.fill();
+  };
+  function jogArrows(ms, mute, t, ac, label) {
+    const on = V.axis, flash = ms - V.flashMs < 160;
+    const sides = [[-1, V.dl[on]], [1, V.dr[on]]];
+    const col = mute || V.stepMode ? t.ink2 : ac;
+    V.drawn = { n: V.dn[on], l: V.dl[on], r: V.dr[on], label };   // what the gate reads: the words on the glass now
+    for (const [side, word] of sides) {
+      if (!word) continue;   // an older Swarf says nothing: no arrow
+      const hot = flash && !mute && V.flashDir === side;
+      arrowShape(side, hot ? mixHex(col, t.ink, 0.5) : col);
+    }
+    if (!label) return;
+    // the words, inside each arrow: what moves (18, grey) over where it goes (24, the axis colour); on Z beside the plate button, the one word
+    const z = V.plateDrawn, name = V.dn[on];
+    const widest = px => Math.max(...sides.map(([, w]) => (w ? textW(w, px) : 0)));
+    const fits = (w, y, px) => 14 + w <= Math.sqrt(143 * 143 - (CY - (y + px / 2)) ** 2);
+    const yD = z ? PLATE.y + PLATE.h / 2 + 1 : 88, yN = 64;
+    let px = 24; if (!sides.every(([, w]) => !w || fits(textW(w, px), yD, px))) px = 18;
+    for (const [side, word] of sides) {
+      if (!word) continue;
+      const al = side > 0 ? 'left' : 'right', x = CX + side * (z ? PLATE.w / 2 + 4 : 14);
+      text(word, x, yD, px, mute ? t.ink2 : ac, al);
+      if (name && !z) text(name, x, yN, 18, t.ink2, al);
+    }
+  }
   // STOP: a pill with a ring mark, never the e-stop's mushroom
   const STOP_W = 230, STOP_H = 56;
   function stopPill(y, t) {
@@ -421,6 +457,7 @@
       // the top band: a refusal (seen because the band is usually empty), else the Z plate button
       if (V.why && ms - V.whyMs < 4000) lines(V.why, 15, 83, 26, 24, t.warn);
       else if (plateChip()) { V.plateDrawn = true; pill(PLATE.x, PLATE.y, PLATE.w, PLATE.h, t.pane, axisCol(2), false); shadow(PLATE.x, PLATE.y, PLATE.w, PLATE.h); text('Z plate', CX, PLATE.y + PLATE.h / 2 + 1, 24, axisCol(2)); }
+      jogArrows(ms, mute, t, ac, !(V.why && ms - V.whyMs < 4000));
       // the axis and where it is: as big as the glass allows; a long number drops the letter before the size
       const L = 'XYZ'[V.axis], pos = V.pos[V.axis], lw = textW(L, 40);
       let vf = 56, vw = textW(pos, 56), letter = true;
@@ -532,6 +569,6 @@
     stepTap() { const t = now(); tap(CX, CHIP_Y + CHIP_H / 2, t - 100, t); },
     swipe(dir) { const t = now(); swipe(dir, t - 200, t); },
     stopTap() { return touchDown(CX, V.stopY + STOP_H / 2); },
-    face: () => face(now()), leds: () => V.leds.slice()
+    drawn: () => V.drawn, face: () => face(now()), leds: () => V.leds.slice()
   };
 })();
