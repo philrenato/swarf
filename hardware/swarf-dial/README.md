@@ -1,5 +1,5 @@
 # Swarf Dial (still being tested)
-A small USB jog dial for Swarf's control. Turn it to jog, hold to zero, run the Z plate, and pause or stop a job,
+A small USB jog dial for Swarf's control. Turn it to jog (0.01, 0.1 and 1 move one exact step a click; slow, med and fast keep moving while you turn and stop when you stop; a click back stops), hold to zero, run the Z plate, and pause or stop a job,
 from beside the bit with the laptop turned away. In Swarf: control, then **connect dial** (Chrome or Edge).
 Help in Swarf: search "swarf dial".
 

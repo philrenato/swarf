@@ -477,12 +477,12 @@
     // no reading is not "released" : fail closed
     stopClear(inputs) { const i = inputs || this.state.inputs, c = this.stopCfg(); return !!i && this.level(i, c.input) === c.rest; }
 
-    async stack(ops, hook, wanted) {
+    async stack(ops, hook, wanted, lease) {
       // a stop pressed from here until the card starts streaming lands in stopEarly
       this.stacking = true; this.stopEarly = false;
-      try { return await this.stackNow(ops, hook, wanted); } finally { this.stacking = false; this.stopEarly = false; }
+      try { return await this.stackNow(ops, hook, wanted, lease); } finally { this.stacking = false; this.stopEarly = false; if (this.planner) this.planner.lease = null; }
     }
-    async stackNow(ops, hook, wanted) {
+    async stackNow(ops, hook, wanted, lease) {
       // a fresh reading of the e-stop before anything moves, not the last poll's
       const stop = await this.freshStop();
       if (stop !== 'clear') { const e = new Error(STOP_WORDS[stop]); e.refused = true; throw e; }
@@ -510,6 +510,7 @@
       if (p && p.m) p.m.startSpeed = this.homing ? p.m.rampSpeed : (this.cfg.startSpeed || p.m.rampSpeed);
       let end;
       try {
+        p.lease = lease || null;   // a bank jog's lease rides on this stream only
         end = await this.card.run(p.items(ops, start), {
           onAck: ack => {
             const inputs = { lo: ack.inputs, hi: ack.inputs2 };
@@ -571,7 +572,7 @@
       return v;
     }
 
-    move(targets, speed, wanted) {
+    move(targets, speed, wanted, lease) {
       if (this.busy()) return;
       if (this.state.routerUnknown) { this.set({ note: UNKNOWN }); return; }
       const feeds = [], pc = this.planCfg();
@@ -581,7 +582,7 @@
         if (why) { this.set({ note: `not moved: that move ${why}` }); return; }
       }
       const ops = targets.map((t, i) => Object.assign(this.machine(t), { feed: feeds[i], line: 0 }));
-      this.stack(ops, null, wanted).catch(e => this.set({ moving: false, note: e.halted ? 'stopped' : e.message })).finally(() => { if (!this.state.running) this.halted = null; });
+      this.stack(ops, null, wanted, lease).catch(e => this.set({ moving: false, note: e.halted ? 'stopped' : e.message })).finally(() => { if (!this.state.running) this.halted = null; if (lease) this.leaseEnded(lease); });
     }
 
     jog(axis, dist) {
@@ -626,7 +627,38 @@
       this.move([t], () => axis === 'z' ? this.cfg.jog.z : this.cfg.jog.xy, () => this.jogHeld === hold);
     }
 
-    jogRelease() { this.jogHeld = (this.jogHeld || 0) + 1; if (!this.state.running) this.planner.stop(); }
+    jogRelease() { this.jogHeld = (this.jogHeld || 0) + 1; this.leasing = null; this.leasePending = null; if (!this.state.running) this.planner.stop(); }
+
+    // A bank jog (the Swarf Dial): toward work position endWork on one axis at mmPerS, no further. Running on the same
+    // axis and direction, it only moves the end on (a nearer end is ignored). The Planner ramps down to the end along
+    // its own ramp and ends the stream there; a browser that stalls starves the card, so the end is a hard bound.
+    jogLease(axis, dir, mmPerS, endWork) {
+      dir = dir < 0 ? -1 : 1;
+      const end = this.limitsKnown() ? this.clamp(axis, endWork) : endWork, L = this.leasing;
+      const endSteps = () => this.planner.toSteps(this.machine({ ...this.state.pos, [axis]: end }))[axis];
+      if (L && L.axis === axis && L.dir === dir) {
+        if (!L.lease.done) { const e = endSteps(); if ((e - L.lease.end) * dir > 0) L.lease.end = e; return true; }
+        // the stream has just reached its end and is closing: the new end starts a lease of its own the moment it has
+        this.leasePending = { axis, dir, mmPerS, endWork: end }; return true;
+      }
+      if (L || this.stacking || this.busy()) return false;   // another axis or way, or anything else under way: the dial stops first
+      const t = { ...this.state.pos };
+      t[axis] = this.limitsKnown() ? this.clamp(axis, t[axis] + dir * 1e6) : t[axis] + dir * 5000;
+      const hold = this.jogHeld = (this.jogHeld || 0) + 1;
+      const lease = { axis, dir, end: endSteps(), done: false };
+      this.leasing = { axis, dir, lease };
+      this.leasePending = null;
+      this.move([t], () => mmPerS, () => this.jogHeld === hold, lease);
+      if (!this.stacking && !this.card.streaming) { this.leasing = null; return false; }   // refused at once (a note says why)
+      return true;
+    }
+    leaseActive() { return !!this.leasing; }
+    leaseEnded(lease) {
+      if (!this.leasing || this.leasing.lease !== lease) return;
+      this.leasing = null;
+      const q = this.leasePending; this.leasePending = null;
+      if (q) this.jogLease(q.axis, q.dir, q.mmPerS, q.endWork);
+    }
 
     goTo(t) {
       if (this.busy()) return;

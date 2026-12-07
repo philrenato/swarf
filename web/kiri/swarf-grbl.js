@@ -789,6 +789,46 @@
         }
       })();
     }
+    // A bank jog (the Swarf Dial): increments toward work position endWork on one axis at mmPerS, each clamped to the end;
+    // at the end the loop waits for the end to move on, and GRBL comes to rest by itself at the end of what is queued.
+    // Running on the same axis and direction, a further end extends it (a nearer one is ignored). Release is the cancel.
+    jogLease(axis, dir, mmPerS, endWork) {
+      dir = dir < 0 ? -1 : 1;
+      const H = this.held;
+      if (H && H.lease) {
+        if (H.axis !== axis || H.dir !== dir) return false;
+        if ((endWork - H.end) * dir > 0) H.end = endWork;
+        return true;
+      }
+      const why = this.whyNot('jog');
+      if (why) { this.set({ note: why }); return false; }
+      if (this.held) return false;
+      const hold = this.held = { axis, dir, lease: true, end: endWork };
+      const s = this.settings || {};
+      const v = Math.max(0.1, Math.min(mmPerS, this.jogRate(axis)));
+      const a = (s[{ x: 120, y: 121, z: 122 }[axis]] || 50);
+      const dt = Math.max(this.cfg.jogDt, v * v / (2 * a * 14));
+      const step = v * dt;
+      this.holdLoop = (async () => {
+        let at = this.jogAt || this.state.mpos;
+        if (!at) return;
+        while (this.held === hold && this.link) {
+          const w = (this.wco || { x: 0, y: 0, z: 0 })[axis];
+          const goal = this.clampAxis(axis, at[axis], hold.end + w);
+          const left = (goal - at[axis]) * dir;
+          if (left < 0.0005) { await new Promise(r => setTimeout(r, 20)); continue; }
+          const t = at[axis] + dir * Math.min(step, left);
+          this.jogging = (this.jogging || 0) + 1;
+          const r = await this.cmd(this.jogLine(axis, t, v));
+          this.jogging--;
+          if (!r.ok) { if (this.held === hold) { this.held = null; this.set({ note: `jog refused${r.error ? ': ' + errorWords(r.error) : ''}` }); } break; }
+          at = { ...at, [axis]: t };
+          this.jogAt = at;
+        }
+      })();
+      return true;
+    }
+    leaseActive() { return !!(this.held && this.held.lease); }
     async jogRelease() {
       const hold = this.held;
       this.held = null;

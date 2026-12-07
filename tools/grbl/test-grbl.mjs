@@ -596,6 +596,51 @@ const log = (...a) => console.log('  ', ...a);
   log('stub: locked, empty line, errors 9/11/20/22/33/8, ! in a comment, M0 and ~, overflow dropped', stub.state.dropped - before, 'bytes');
 }
 
+// ------------------------------------------------------------------ a bank jog (the Swarf Dial)
+{
+  console.log('jogLease: increments clamped to the lease end, extended while it runs, ended by the release');
+  const { m, stub } = await machine();
+  assert.ok(await m.connect(true), m.state.note);
+  assert.ok(await m.home(), m.state.note);
+  assert.ok(await m.jog('x', 50)); await rest(m);
+  const wco = m.wco || { x: 0, y: 0, z: 0 };
+  const x0 = m.state.mpos.x, sent0 = stub.state.received.length;
+  const toX = l => +/X(-?[\d.]+)/.exec(l)[1];
+  // a lease of 6 mm to work x0 + 6 at 10 mm/s
+  assert.equal(m.jogLease('x', 1, 10, x0 - wco.x + 6), true);
+  assert.ok(m.leaseActive(), 'active');
+  assert.equal(m.jogLease('y', 1, 10, 5), false, 'another axis while it runs is refused');
+  await sleep(400);
+  // extended twice, a nearer end ignored
+  assert.equal(m.jogLease('x', 1, 10, x0 - wco.x + 9), true);
+  assert.equal(m.jogLease('x', 1, 10, x0 - wco.x + 7), true);
+  await sleep(300);
+  assert.equal(m.jogLease('x', 1, 10, x0 - wco.x + 12), true);
+  await until(() => m.state.mpos.x > x0 + 11.99, 8000, 'the lease end');
+  await rest(m).catch(() => {});   // the held lease keeps busy() true: the board is at rest all the same
+  await m.waitStatus(s => s.state === 'Idle', 3000);
+  const incs = tail(stub, sent0).filter(l => l.startsWith('$J='));
+  assert.ok(incs.length >= 4, 'several increments: ' + incs.length);
+  for (const l of incs) assert.ok(toX(l) <= x0 + 12 + 0.0006, `(the wire has 3 places) an increment past the lease end: ${l}`);
+  near(Math.max(...incs.map(toX)), x0 + 12, 0.0006, 'the last increment lands on the end');
+  near(m.state.mpos.x, x0 + 12, 0.003, 'the board rests on the lease end');
+  assert.ok(m.leaseActive(), 'the lease stays open until it is released');
+  // idle at the end, waiting: nothing more is sent
+  const n1 = stub.state.received.length; await sleep(200);
+  assert.ok(stub.state.received.slice(n1).filter(l => l.trim().startsWith('$J=')).length === 0, 'waiting sends no jogs');
+  await m.jogRelease();
+  assert.ok(!m.leaseActive());
+  assert.equal(tail(stub, 0).slice(-1)[0], 'G4P0', 'release ends with G4 P0');
+  await rest(m);
+  // release mid-way: the cancel takes what is queued; and the travel clamp (the X- end at 2 mm) bounds a far lease
+  assert.equal(m.jogLease('x', -1, 10, x0 - wco.x - 5000), true);
+  await sleep(60);
+  await m.jogRelease();
+  await rest(m);
+  assert.ok(m.state.mpos.x > 2.5 && m.state.mpos.x < x0 + 12, `a release stopped it short of the far end (${m.state.mpos.x})`);
+  log('jogLease: end', (x0 + 12).toFixed(3), 'increments', incs.length, 'released at', m.state.mpos.x.toFixed(2));
+}
+
 for (const m of machines) await m.letGo();
 for (const s of stubs) s.halt();
 console.log('test-grbl: all passed');

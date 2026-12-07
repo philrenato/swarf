@@ -5,13 +5,13 @@
  *
  * Opens with ?dial=virtual. Hands: wheel or [ ] = turn one click; Enter / middle of the dial =
  * press (hold 1.3 s = zero the axis); click X Y Z or the step button on the face = tap; drag sideways = swipe.
- * Window.SwarfDialVirtual drives it from a gate: turn(n), press(ms), tap(x, y), canvas.
+ * Window.SwarfDialVirtual drives it from a gate: turn(n), burst(n) (n clicks in one line), press(ms), tap(x, y), canvas.
  */
 (function () {
   'use strict';
   if (window.SwarfDialVirtual) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial-virtual.js': '__SWARF_BUILD__' });
-  const FW = 'sk00000-019v';
+  const FW = 'sk00000-022v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
     glass:   { bg: '#f1f1f2', pane: '#fafafa', line: '#d3d4d5', ink: '#212223', ink2: '#57585a', accent: '#3e4146', stop: '#c22a1d', tick: '#b1b2b4', onAccent: '#fff', warn: '#805a1e', ok: '#2e7d4f', x: '#e0479a', y: '#3c9230', z: '#0e8aae', hi: '#fff', lo: '#b1b2b4', bevel: false },
@@ -27,7 +27,7 @@
   const FONT = '"DejaVu Sans", Verdana, sans-serif';
 
   const V = {
-    skin: 'glass', st: 'off', m: '', u: 'in', pos: ['0.0000', '0.0000', '0.0000'], steps: ['0.01', '0.1', '1', '10', '50', '100'], stepsz: ['0.01', '0.1', '1', '10', '25'], resumeHold: 0, stopY: -1, plateDrawn: false,
+    skin: 'glass', st: 'off', m: '', u: 'in', pos: ['0.0000', '0.0000', '0.0000'], steps: ['0.01', '0.1', '1', 'slow', 'med', 'fast'], stepsz: ['0.01', '0.1', '1', 'slow', 'fast'], resumeHold: 0, stopY: -1, plateDrawn: false,
     zeroed: [false, false, false], why: '', whyMs: 0, heard: 0,
     axis: 0, stepI: [4, 2], defS: 4, defSZ: 2, lastU: '', stopUntil: 0, zeroPendMs: 0, stepMode: false, tickTurn: 0, zeroHold: 0, zeroSentMs: 0, undoUntil: 0, flashMs: 0, flashDir: 0, lastClickMs: 0,
     btn: false, fired: false, btnT0: 0, mutedUntil: 0,
@@ -38,6 +38,7 @@
   const now = () => performance.now();
   const linked = ms => V.heard && ms - V.heard < 1500;
   const maxStep = () => (V.axis === 2 ? V.stepsz : V.steps).length - 1;
+  const isNum = s => /^[0-9]/.test(s);   // a gear is a size (0.01) or a word (slow): units follow only a size
   const stepStr = i => (V.axis === 2 ? V.stepsz : V.steps)[Math.max(0, Math.min(maxStep(), i))];
   const AX = 'xyz';
 
@@ -115,8 +116,8 @@
     if (V.stepMode) { V.stepIdx = Math.max(0, Math.min(maxStep(), V.stepIdx + (d > 0 ? 1 : -1))); return; }   // never moves the machine
     if (muted(ms)) { V.jogMuteUntil = ms + 400; return; }                          // the ring must rest before it jogs again
     V.undoUntil = 0;                                                              // a jog ends the undo window
-    if (V.stepIdx >= 3 && ms - V.lastClickMs < 330) return;
-    out({ k: 'jog', a: AX[V.axis], i: V.stepIdx, n: d > 0 ? 1 : -1 }); V.lastClickMs = ms; V.stopUntil = ms + 1000;
+    out({ k: 'jog', a: AX[V.axis], i: V.stepIdx, n: d });   // every click goes out, as the signed count (Swarf banks them)
+    V.lastClickMs = ms; V.stopUntil = ms + 1000;
   }
   function dismiss() { if (V.pl === 'done') V.plDoneSeen = true; if (V.pl === 'fail') V.plFailSeen = true; out({ k: 'seen' }); }
   function down() {
@@ -411,7 +412,7 @@
       text(`${'XYZ'[V.axis]} step`, CX, 86, 24, ac);
       const sv = stepStr(V.stepIdx);
       text(sv, CX, 152, textW(sv, 72) <= 270 ? 72 : 56, big ? t.warn : t.ink);
-      text(V.u, CX, 206, 24, t.ink2);
+      text(isNum(sv) ? V.u : 'keeps going', CX, 206, 24, t.ink2);
       const n = maxStep() + 1, bw = 16, gap = 8, x0 = CX - (n * bw + (n - 1) * gap) / 2;
       for (let k = 0; k < n; k++) { const h = 12 + Math.floor(k * 36 / Math.max(1, n - 1)); g.fillStyle = k <= V.stepIdx ? stepCol : t.line; g.fillRect(x0 + k * (bw + gap), 266 - h, bw, h); }
       text('press = done', CX, 298, 24, t.ink2);
@@ -431,13 +432,13 @@
       pill(CX - CHIP_W / 2, CHIP_Y, CHIP_W, CHIP_H, t.pane, big ? t.warn : idleEdge(t), false, big ? 2 : 1);
       shadow(CX - CHIP_W / 2, CHIP_Y, CHIP_W, CHIP_H);
       {
-        const sv = stepStr(V.stepIdx), n = maxStep() + 1, bw = n > 6 ? 5 : 6, bg = n > 6 ? 2 : 3, barsW = n * bw + (n - 1) * bg, uw = textW(V.u, 24);
+        const sv = stepStr(V.stepIdx), n = maxStep() + 1, bw = n > 6 ? 5 : 6, bg = n > 6 ? 2 : 3, barsW = n * bw + (n - 1) * bg, uw = isNum(sv) ? textW(V.u, 24) : 0;
         let sf = 40, sw = textW(sv, 40);
         if (barsW + 12 + sw + 6 + uw > CHIP_W - 24) { sf = 24; sw = textW(sv, 24); }
         const x0 = CX - (barsW + 12 + sw + 6 + uw) / 2, cy = CHIP_Y + CHIP_H / 2;
         for (let k = 0; k < n; k++) { const h = 8 + Math.floor(k * 26 / Math.max(1, n - 1)); g.fillStyle = k <= V.stepIdx ? stepCol : t.line; g.fillRect(x0 + k * (bw + bg), cy + 17 - h, bw, h); }
         text(sv, x0 + barsW + 12, cy + 2, sf, big ? t.warn : t.ink, 'left');
-        text(V.u, x0 + barsW + 12 + sw + 6, cy + 6, 24, t.ink2, 'left');
+        if (uw) text(V.u, x0 + barsW + 12 + sw + 6, cy + 6, 24, t.ink2, 'left');
       }
       for (let a = 0; a < 3; a++) {
         const on = a === V.axis, pw = pillW(), fill = on ? (t.bevel ? t.pane : axisCol(a)) : t.pane;
@@ -522,6 +523,7 @@
   window.SwarfDialVirtual = {
     state: V, canvas, port,
     turn(n) { const d = Math.sign(n); for (let i = 0; i < Math.abs(n); i++) turn(d); },
+    burst(n) { turn(Math.round(n)); },   // n clicks read at once: one line with n (the firmware's read of 2-3 clicks)
     async press(ms = 120) { down(); await sleep(ms); up(); },
     // a finger tap of 100 ms ending now; pressAt = the switch pressed with the finger over (x, y): both happen, as on the glass
     tap(x, y) { const t = now(); tap(x, y, t - 100, t); },

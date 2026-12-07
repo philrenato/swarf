@@ -188,7 +188,27 @@
       p[axis] = this.clamp(axis, p[axis] + dir * 1e6, p[axis]);
       this.moveTo(p, axis === 'z' ? this.jogSpeed.z : this.jogSpeed.xy);
     }
-    jogRelease() { if (!this.state.running) this.queue = []; }
+    jogRelease() { this.leasing = null; if (!this.state.running) this.queue = []; }
+    // A bank jog (the Swarf Dial): toward work position endWork on one axis at mmPerS and no further. Running on the
+    // same axis and direction, only the end moves on (a nearer end is ignored). The sim has no ramp: it stops at the end.
+    jogLease(axis, dir, mmPerS, endWork) {
+      if (this.state.running) return false;
+      dir = dir < 0 ? -1 : 1;
+      const L = this.leaseActive() ? this.leasing : null;
+      if (L && (L.axis !== axis || L.dir !== dir)) return false;
+      const end = this.clamp(axis, endWork, this.state.pos[axis]);
+      if (L) {
+        if ((end - L.end) * dir > 0) { L.end = end; this.queue[this.queue.length - 1][axis] = end; }
+        return true;
+      }
+      if (this.busy()) return false;
+      if ((end - this.state.pos[axis]) * dir <= 0) return false;
+      this.leasing = { axis, dir, end };
+      const p = { ...this.state.pos }; p[axis] = end;
+      this.moveTo(p, mmPerS);
+      return true;
+    }
+    leaseActive() { return !!(this.leasing && this.queue.length); }
     goTo(t) {
       if (this.state.running) return;
       const p = { ...this.target() };

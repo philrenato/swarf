@@ -2,16 +2,19 @@
  * Swarf Dial: a USB jog dial for control (still being tested). A round touchscreen with a turning ring, a
  * press on the whole face and 8 LEDs, used at the machine with the laptop turned away.
  *
- * The dial talks to swarf, never to the machine. A click of the ring becomes one call to the machine's own
- * jog, as control's step buttons make it, at the laptop's jog speed (never over 2500 mm/min from the dial),
- * with the driver's refusals and its stop. A machine that has not homed has no travel limits, so the dial
- * adds its own: no X/Y step over 10 mm (0.5 in) with the bit under 10 mm above its zero, no Z step that ends
- * below the zero (fine steps at most 1 mm under). A held press becomes control's own zero for that axis.
+ * The dial talks to swarf, never to the machine. The ring is a handwheel with a bank: every click adds its travel to
+ * a lease (how far the machine may go ahead), and the machine's own jog (jogLease) runs toward the lease end, so a
+ * steady turn is one continuous move and it comes to rest where the clicks run out. A gear is a step size and a speed:
+ * fine gears (0.01 / 0.1 / 1 mm) are exact, one step a click, none dropped; slow / med / fast keep moving while you turn
+ * and stop soon after you stop. A click the other way is a stop. Never over 2500 mm/min from the dial, nor over the
+ * laptop's jog speed, with the driver's refusals and its stop. A machine that has not homed has no travel limits, so
+ * the dial adds its own: no med/fast X/Y with the bit under 10 mm above its zero, no Z lease that ends below the zero
+ * (fine gears at most 1 mm under). A held press becomes control's own zero for that axis.
  *
  * Link: Web Serial (the ESP32-S3's own USB, Espressif vendor id 0x303A), one JSON object per line.
  *   dial → swarf   {"k":"hello","dev":"swarf-dial","fw":...}   the answer to {"t":"hi"}
  *                  {"k":"ping"}                        every 500 ms
- *                  {"k":"jog","a":"x","i":1,"n":1}    one click: axis, index into steps (X/Y) or stepsz (Z), +1 / -1
+ *                  {"k":"jog","a":"x","i":1,"n":3}    n clicks (signed): axis, index into steps (X/Y) or stepsz (Z) = the gear
  *                  {"k":"zero","a":"z"}   {"k":"undo"}   {"k":"plate"}   {"k":"stop"}   {"k":"feed","n":1}
  *                  {"k":"pause"} (a running job)   {"k":"resume"} (a 2 s hold: the laptop's resume button)
  *                  {"k":"seen"} (a plate result read)   {"k":"path"} (send the path again)
@@ -22,8 +25,9 @@
  * All the dial needs is said on the dial: the plate's checks, its result, every refusal.
  *
  * Rules:
- *   one click = one step, never more than one step ahead: a click that lands while the last
- *   step still moves is dropped, so the machine stops when the hand stops;
+ *   the bank: a click adds its travel to the lease, capped ahead of the bit (slow/med/fast 0.8 s of travel, fine gears the larger of that and 20 clicks); the machine
+ *   runs at the gear's speed while lease remains and rests at the lease end; a click the same way goes on, one the other
+ *   way is a stop (and the same way again for 250 ms is ignored); a changed axis or gear, the press, a silent link = stop;
  *   no jog while a program runs or is paused, or while the laptop holds a continuous jog;
  *   the dial never starts a job; it pauses one, and resumes one only on a 2 s hold that says the router starts;
  *   a zero can be put back for 4 s ({"k":"undo"}), unless the machine moved since;
@@ -37,25 +41,32 @@
   if (window.SwarfDial) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial.js': '__SWARF_BUILD__' });
   const VID = 0x303A;
-  // step sizes per unit and axis, smallest first: X and Y reach 250 mm (10 in), Z 25 mm (1 in)
-  const STEPS = { in: [0.001, 0.01, 0.1, 0.5, 1, 2, 4, 10], mm: [0.01, 0.1, 1, 10, 50, 100, 250] };
-  const STEPS_Z = { in: [0.001, 0.01, 0.05, 0.1, 0.5, 1], mm: [0.01, 0.1, 1, 10, 25] };
-  // the step the dial starts on, and falls back to after a minute idle or a run: 50 mm (2 in) in X/Y, 1 mm (0.05 in) in Z
-  const DEF = { in: [5, 2], mm: [4, 2] };
+  // gears per unit and axis, slowest first: [label, mm a click (0 = continuous: 0.3 s of travel), nominal mm/min].
+  // The label is what the dial shows (sizes get the units after them, words do not).
+  const WORDS_XY = [['slow', 0, 600], ['med', 0, 1500], ['fast', 0, 2500]];
+  const GEARS_XY = { mm: [['0.01', 0.01, 250], ['0.1', 0.1, 250], ['1', 1, 600], ...WORDS_XY], in: [['0.001', 0.0254, 250], ['0.01', 0.254, 250], ['0.05', 1.27, 600], ...WORDS_XY] };
+  const WORDS_Z = [['slow', 0, 300], ['fast', 0, 900]];
+  const GEARS_Z = { mm: [['0.01', 0.01, 150], ['0.1', 0.1, 150], ['1', 1, 300], ...WORDS_Z], in: [['0.001', 0.0254, 150], ['0.01', 0.254, 150], ['0.05', 1.27, 300], ...WORDS_Z] };
+  // the gear the dial starts on, and falls back to after a minute idle or a run: med in X/Y, 1 mm (0.05 in) in Z
+  const DEF = { in: [4, 2], mm: [4, 2] };
+  const LEASE_S = 0.8, LEASE_CLICKS = 20, CLICK_S = 0.3, IGNORE_MS = 250, MAX_N = 20;
   const UNDO_MS = 4000;
   const DIAL_XY_MAX = 2500 / 60;   // mm/s: the dial never jogs faster than this, whatever the speed row says
   const DIAL_SAFE_Z = 10;          // mm above the zeroed top: an X/Y step over 10 mm (0.5 in) from the dial needs the bit this high
-  const K = { mineAt: 0, at100: 0, hiAt: 0, wid: 0, plWhy: '', pl: '', plAt: 0, pid: 0, path: null, pathSent: -1, port: null, reader: null, writer: null, live: false, fw: '', heard: 0, busyUntil: 0, inflight: false, undo: null, why: '', whyAt: 0, last: '', sentAt: 0, btn: null, opening: false };
+  const K = { mineAt: 0, at100: 0, hiAt: 0, wid: 0, plWhy: '', pl: '', plAt: 0, pid: 0, path: null, pathSent: -1, port: null, reader: null, writer: null, live: false, fw: '', heard: 0, bank: null, ign: null, undo: null, why: '', whyAt: 0, last: '', sentAt: 0, btn: null, opening: false };
   const R = () => window.__swarfRun;
   const S = () => (R() ? R().state : null);
   const enc = new TextEncoder(), dec = new TextDecoder();
 
   function units() { return R() && R().inch() ? 'in' : 'mm'; }
-  function stepMm(axis, i) {
-    const u = units(), list = (axis === 'z' ? STEPS_Z : STEPS)[u];
-    const k = Math.max(0, Math.min(list.length - 1, i | 0));
-    return u === 'in' ? list[k] * 25.4 : list[k];
+  // a gear as it runs now: speed in mm/s (the nominal, never over 2500 mm/min or the laptop's jog speed), mm a click
+  function gear(axis, i) {
+    const list = (axis === 'z' ? GEARS_Z : GEARS_XY)[units()], g = list[Math.max(0, Math.min(list.length - 1, i | 0))];
+    const m = S() && S().machine, cj = m && m.cfg && m.cfg.jog, lap = cj ? (axis === 'z' ? cj.z : cj.xy) : 0;
+    const v = Math.max(0.1, Math.min(g[2] / 60, DIAL_XY_MAX, lap > 0 ? lap : Infinity)), cont = !g[1];
+    return { label: g[0], cont, v, per: cont ? CLICK_S * v : g[1], nom: g[2] };
   }
+  const stepMm = (axis, i) => gear(axis, i).per;
 
   // what the dial may do now: '' = jog and zero allowed, else the reason in a few words
   function whyNot() {
@@ -96,7 +107,7 @@
       t: 's', st: stateWord(), m: machineName(), u,
       x: fmt(pos.x || 0), y: fmt(pos.y || 0), z: fmt(pos.z || 0),
       zx: s && (s.zx || s.zeroXY) ? 1 : 0, zy: s && (s.zy || s.zeroXY) ? 1 : 0, zz: s && s.zeroZ ? 1 : 0,
-      steps: STEPS[u].map(String), stepsz: STEPS_Z[u].map(String), sd: DEF[u][0], sdz: DEF[u][1], skin, why, undo: K.undo && Date.now() < K.undo.until ? K.undo.a : '',
+      steps: GEARS_XY[u].map(g => g[0]), stepsz: GEARS_Z[u].map(g => g[0]), sd: DEF[u][0], sdz: DEF[u][1], skin, why, undo: K.undo && Date.now() < K.undo.until ? K.undo.a : '',
       plate: m && m.zZero && !(window.SwarfGrbl && m instanceof window.SwarfGrbl.GrblMachine) ? 1 : 0,
       pl: K.pl === 'done' && Date.now() - K.plAt > 15000 ? '' : K.pl,   // a failed plate stays until the dial says seen
       pw: K.pl === 'fail' ? K.plWhy : '', wid: K.wid,
@@ -172,33 +183,79 @@
     if (k.k === 'seen') { if (K.pl === 'done' || K.pl === 'fail') K.pl = ''; status(true); return; }
   }
 
+  // ---- the bank: the ring as a handwheel
+  const machine = () => (S() && S().machine) || null;
+  // a bank jog still running on the machine
+  const bankLive = () => { const m = machine(); return !!(K.bank && m && m.leaseActive && m.leaseActive()); };
+  // the lowest the lease may go on Z: the zero (fine gears 1 mm under, as before), or nothing before Z is zeroed
+  function zFloor(B) { return S().zeroZ ? (B.cont || B.per >= 1 ? 0 : -1) : -Infinity; }
+  // where the lease may end: n more clicks past the bank, never further than 0.8 s of travel (or 20 clicks) ahead of the bit
+  function leaseEnd(B, from, n, pos) {
+    let end = from + B.dir * n * B.per;
+    // fine gears bank up to 20 clicks (exact steps, none dropped); slow/med/fast no more than 0.8 s of travel, so it stops soon after you do
+    const cap = B.cont ? LEASE_S * B.v : Math.max(LEASE_S * B.v, LEASE_CLICKS * B.per);
+    if ((end - pos) * B.dir > cap) end = pos + B.dir * cap;
+    if (B.a === 'z' && B.dir < 0) end = Math.max(end, zFloor(B));
+    return end;
+  }
   function jog(k) {
-    const a = String(k.a || '').toLowerCase(), n = k.n > 0 ? 1 : k.n < 0 ? -1 : 0;
-    if (!/^[xyz]$/.test(a) || !n) return;
+    const a = String(k.a || '').toLowerCase(), c = Math.round(+k.n || 0);
+    if (!/^[xyz]$/.test(a) || !c) return;
+    const dir = c > 0 ? 1 : -1, cnt = Math.min(MAX_N, Math.abs(c)), now = Date.now();
     // a jog ends the undo window: undo after a nudge would put the old reading on the new place
     K.undo = null;
+    // right after a reversal stop the rest of that stroke is ignored
+    if (K.ign && K.ign.a === a && K.ign.dir === dir && now < K.ign.until) return;
     const why = whyNot(); if (why) return refuse(why);
-    const s = S(), m = s.machine, st = m.state, now = Date.now();
-    // one step ahead at most: a click while the last one still moves (or is still being handed to the card) is dropped, not saved
-    if (K.inflight || st.moving || now < K.busyUntil || (m.busy && m.busy()) || m.stacking) return;
-    const d = n * stepMm(a, k.i);
-    // the dial's own limits (the ShopBot without home switches has none): the bit up before a long X/Y step,
-    // and no Z step that ends below the zeroed top of the work
-    if (a !== 'z' && Math.abs(d) > 13 && s.zeroZ && (st.pos.z || 0) < DIAL_SAFE_Z) return refuse('raise Z first');
-    if (a === 'z' && d < 0 && s.zeroZ && (Math.abs(d) >= 1 ? (st.pos.z || 0) + d < -1e-6 : (st.pos.z || 0) + d < -1 - 1e-6)) return refuse('below Z zero');   // fine steps may go 1 mm under, no further
-    // the laptop's jog speed, never faster than 2500 mm/min from the dial
-    if (R().jogSpeed) R().jogSpeed();
-    if (m.cfg && m.cfg.jog && m.cfg.jog.xy > DIAL_XY_MAX) m.cfg.jog = { ...m.cfg.jog, xy: DIAL_XY_MAX, z: Math.min(m.cfg.jog.z || DIAL_XY_MAX, DIAL_XY_MAX) };
-    const v = (a === 'z' ? (m.cfg && m.cfg.jog && m.cfg.jog.z) : (m.cfg && m.cfg.jog && m.cfg.jog.xy)) || 25;   // mm/s
-    K.busyUntil = now + Math.max(60, Math.abs(d) / v * 1000);
-    K.inflight = true; K.mineAt = now;
-    const note = st.note;
+    const s = S(), m = s.machine, st = m.state, B = bankLive() ? K.bank : null;
+    if (B) {
+      // another axis or gear, or a click back: a stop, bank emptied
+      if (a !== B.a || (k.i | 0) !== B.i) return stopBank();
+      if (dir !== B.dir) { stopBank(); K.ign = { a, dir, until: now + IGNORE_MS }; return; }
+      const end = leaseEnd(B, B.end, cnt, st.pos[a] || 0);
+      B.last = now;
+      if ((end - B.end) * dir > 1e-9) { B.end = end; try { m.jogLease(a, dir, B.v, end); } catch (e) { /* the tick sees the lease gone */ } }
+      return;
+    }
+    // coming to rest from a stop (or a laptop move): nothing starts
+    if (st.moving || (m.busy && m.busy()) || m.stacking) return;
+    if (!m.jogLease) return refuse('no dial jog here');
+    if (R().jogSpeed) R().jogSpeed();   // the laptop's jog speed row applies to the dial too
+    const g = gear(a, k.i), p0 = st.pos[a] || 0;
+    // the dial's own limits (the ShopBot without home switches has none): the bit up before a quick X/Y jog,
+    // and no Z lease that ends below the zeroed top of the work
+    if (a !== 'z' && g.cont && g.nom > 600 && s.zeroZ && (st.pos.z || 0) < DIAL_SAFE_Z) return refuse('raise Z first');
+    const nb = { a, dir, i: k.i | 0, v: g.v, per: g.per, cont: g.cont, end: p0, p0, last: now, start: now, moved: false, note0: st.note };
+    if (a === 'z' && dir < 0 && p0 - zFloor(nb) < 1e-6) return refuse('below Z zero');
+    nb.end = leaseEnd(nb, p0, cnt, p0);
+    if ((nb.end - p0) * dir <= 1e-9) return refuse(a === 'z' ? 'below Z zero' : 'no room');
+    K.bank = nb; K.mineAt = now;
     let r;
-    try { r = m.jog(a, d); } catch (e) { K.inflight = false; return refuse('jog refused'); }
-    // the ShopBot driver refuses by leaving a note and not moving: say it on the dial
-    if (r === undefined && !st.moving && !m.stacking && st.note && st.note !== note) { K.inflight = false; return refuse(String(st.note).replace(/^not moved: /, '').slice(0, 30)); }
-    Promise.resolve(r).then(ok => { if (ok === false && st.note) refuse(String(st.note).slice(0, 30)); })
-      .catch(() => refuse('jog refused')).finally(() => { K.inflight = false; status(true); });
+    try { r = m.jogLease(a, dir, g.v, nb.end); } catch (e) { K.bank = null; return refuse('jog refused'); }
+    // the driver refuses by leaving a note and not moving: say it on the dial
+    if (r === false) { K.bank = null; return refuse(String(st.note && st.note !== nb.note0 ? st.note : 'jog refused').replace(/^not moved: /, '').slice(0, 30)); }
+    status(true);
+  }
+  // a stop: Swarf's own (Space / Esc), and the bank is empty
+  function stopBank() {
+    const m = machine(); K.bank = null; K.ign = null;
+    if (R() && R().dialStop) R().dialStop();
+    if (m && m.jogRelease && m.leaseActive && m.leaseActive()) m.jogRelease();   // a lease still being handed over has no motion for dialStop to see
+    status(true);
+  }
+  // 10 times a second: a bank jog ends (release, idle, zero allowed again) once the lease is used up and the machine rests
+  function bankTick() {
+    const B = K.bank, m = machine(); if (!B) return;
+    if (!m) { K.bank = null; return; }
+    const st = m.state, now = Date.now();
+    if (st.moving || Math.abs((st.pos[B.a] || 0) - B.p0) > 1e-4) B.moved = true;
+    if (!bankLive()) {   // the machine ended it (the ShopBot and the sim end at the lease end by themselves, or a stop)
+      if (!B.moved && st.note && st.note !== B.note0) refuse(String(st.note).replace(/^not moved: /, '').slice(0, 30));
+      K.bank = null; return;
+    }
+    // used up: at the end (or it never will be: the driver's travel stops it short) with nothing moving and no click for a moment
+    const reached = (B.end - (st.pos[B.a] || 0)) * B.dir <= 0.002;
+    if (!st.moving && now - B.last > 150 && (reached || now - B.last > 1500)) { K.bank = null; Promise.resolve(m.jogRelease()).catch(() => {}).finally(() => status(true)); }
   }
 
   async function zero(k) {
@@ -238,7 +295,7 @@
     setTimeout(() => { if (m.state.paused) refuse(String(m.state.note && m.state.note !== note ? m.state.note : 'not resumed').slice(0, 30)); else status(true); }, 4000);
   }
   // a press while anything moves: the stop Space and Esc give
-  function stop() { if (R() && R().dialStop) R().dialStop(); status(true); }
+  function stop() { K.bank = null; K.ign = null; if (R() && R().dialStop) R().dialStop(); { const m = machine(); if (m && m.jogRelease && m.leaseActive && m.leaseActive()) m.jogRelease(); } status(true); }
   async function plate() {
     const why = whyNot(); if (why) return refuse(why);
     if (S().machine.state.moving) return refuse('still moving');
@@ -294,14 +351,15 @@
   function stopMine() {
     const m = S() && S().machine; if (!m) return;
     if (m.state.running) return;   // a job is the laptop's: the dial gone never stops it
-    const jogging = (K.inflight || Date.now() < K.busyUntil + 500) && m.state.moving;
-    if (jogging || K.pl === 'touching') { if (R() && R().dialStop) R().dialStop(); }
+    const jogging = bankLive();
+    K.bank = null;
+    if (jogging || K.pl === 'touching') { if (R() && R().dialStop) R().dialStop(); if (jogging && m.jogRelease) m.jogRelease(); }
   }
   async function drop() {
     stopMine();
     const p = K.port;
     const r = K.reader, w = K.writer;
-    K.port = null; K.live = false; K.undo = null; K.inflight = false; K.reader = K.writer = null;
+    K.port = null; K.live = false; K.undo = null; K.bank = null; K.reader = K.writer = null;
     try { if (r) await r.cancel(); } catch (e) { /* gone */ }
     try { if (r) r.releaseLock(); } catch (e) { /* gone */ }
     // a status line still being written held the writer, so the port never closed and Chrome kept the dial
@@ -349,8 +407,9 @@
 
   // 10 times a second: status out, a silent dial dropped, the chip kept in the header
   setInterval(() => {
-    if (K.port && K.live && Date.now() - K.heard > 1500) { K.live = false; K.inflight = false; K.undo = null; stopMine(); paint(); }
+    if (K.port && K.live && Date.now() - K.heard > 1500) { K.live = false; K.undo = null; stopMine(); paint(); }
     if (K.undo && Date.now() > K.undo.until) { K.undo = null; status(true); }
+    bankTick();
     status(false);
     if (!K.btn || !document.contains(K.btn)) paint();
   }, 100);

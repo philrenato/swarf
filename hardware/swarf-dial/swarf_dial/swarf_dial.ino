@@ -4,9 +4,10 @@
 // and the stops. Still being tested.
 //
 // Made to be used at the machine with the laptop turned away: everything it needs is said on the dial.
-//   turn              one detent = one step on the axis shown (Swarf drops a click while a step still moves)
+//   turn              a gear per step button: 0.01 / 0.1 / 1 = exact steps, one per click, none lost; slow / med / fast = keep
+//                     turning and it keeps moving, it stops when the turning stops (Swarf banks the clicks); a click back = stop
 //   press             next axis           swipe left / right   next / previous axis        tap X Y Z   that axis
-//   tap the step      step mode: the ring sizes the step (never moves the machine); a press or a tap = done
+//   tap the gear      gear mode: the ring picks the gear (never moves the machine); a press or a tap = done
 //   hold 1.3 s        zero this axis (the rim and LEDs fill); a second hold within 4 s puts it back
 //   within 1 s of a jog or while anything moves, a press is a stop and nothing else
 //   on Z, tap "Z plate": three questions, a press each; turn = back; the last press touches off
@@ -25,7 +26,7 @@
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
 
-#define FW "sk00000-021"
+#define FW "sk00000-022"
 
 static constexpr int PIN_RAIL1 = 1, PIN_RAIL2 = 2, PIN_POWER_LED = 40, PIN_BL = 46;
 static constexpr int PIN_ENC_A = 45, PIN_ENC_B = 42, PIN_ENC_SW = 41;
@@ -86,9 +87,9 @@ static char sTl[16] = "", sTe[12] = "";   // the job's time left and the clock i
 static char sState[12] = "off", sMachine[12] = "", sUnits[4] = "in", sWhy[48] = "", sPl[12] = "", sPw[48] = "", sPtr[12] = "2 in", sOvk[6] = "feed";
 static char sPos[3][16] = {"0.0000", "0.0000", "0.0000"};
 // the step lists, from Swarf (X/Y and Z apart); these are only the defaults until the first status
-static char sSteps[8][10] = {"0.01", "0.1", "1", "10", "50", "100"}, sStepsZ[8][10] = {"0.01", "0.1", "1", "10", "25"};
+static char sSteps[8][10] = {"0.01", "0.1", "1", "slow", "med", "fast"}, sStepsZ[8][10] = {"0.01", "0.1", "1", "slow", "fast"};
 static int nS = 6, nSZ = 5;
-// the step it starts on and falls back to (after a minute idle or a run): Swarf says which (50 mm in X/Y, 1 mm in Z)
+// the gear it starts on and falls back to (after a minute idle or a run): Swarf says which (med in X/Y, 1 mm in Z)
 static int defS = 4, defSZ = 2;
 static bool zeroed[3] = {false, false, false}, hasPlate = false, plDoneSeen = false, plFailSeen = false;
 static int ov = 100, pr = 0, pid = 0, pathId = 0, px = -1, py = -1, wid = 0;
@@ -115,6 +116,7 @@ static float offHold = 0;
 static uint32_t lastInputMs = 0;
 static const uint32_t SLEEP_MS = 15UL * 60 * 1000;   // unlinked and untouched this long: the screen goes off
 static int maxStep() { return (axis == 2 ? nSZ : nS) - 1; }
+static bool isNum(const char* s) { return s[0] >= '0' && s[0] <= '9'; }   // a gear is a size (0.01) or a word (slow): units follow only a size
 static const char* stepStr(int i) { return axis == 2 ? sStepsZ[constrain(i, 0, nSZ - 1)] : sSteps[constrain(i, 0, nS - 1)]; }
 static float resumeHold = 0;
 static int stopY = -1;            // where STOP is drawn on this face (-1: none): a touch there stops
@@ -485,7 +487,7 @@ static void draw(uint32_t ms) {
         const char* sv = stepStr(stepIdx);
         fb.setFont(&fonts::DejaVu72);
         text(sv, CX, 152, fb.textWidth(sv) <= 270 ? &fonts::DejaVu72 : &fonts::DejaVu56, big ? t.warn : t.ink);
-        text(sUnits, CX, 206, &fonts::DejaVu24, t.ink2);
+        text(isNum(sv) ? sUnits : "keeps going", CX, 206, &fonts::DejaVu24, t.ink2);
         int n = maxStep() + 1, bw = 16, gap = 8, x0 = CX - (n * bw + (n - 1) * gap) / 2;
         for (int k = 0; k < n; k++) { int h = 12 + k * 36 / max(1, n - 1); fb.fillRect(x0 + k * (bw + gap), 266 - h, bw, h, c565(k <= stepIdx ? stepCol : t.line)); }
         text("press = done", CX, 298, &fonts::DejaVu24, t.ink2);
@@ -511,12 +513,12 @@ static void draw(uint32_t ms) {
         int n = maxStep() + 1, bw = n > 6 ? 5 : 6, bg = n > 6 ? 2 : 3, barsW = n * bw + (n - 1) * bg;   // up to 8 steps (X/Y to 250 mm)
         const lgfx::IFont* sf = &fonts::DejaVu40;
         fb.setFont(sf); int sw = fb.textWidth(sv);
-        fb.setFont(&fonts::DejaVu24); int uw = fb.textWidth(sUnits);
+        fb.setFont(&fonts::DejaVu24); int uw = isNum(sv) ? fb.textWidth(sUnits) : 0;
         if (barsW + 12 + sw + 6 + uw > CHIP_W - 24) { sf = &fonts::DejaVu24; fb.setFont(sf); sw = fb.textWidth(sv); }
         int x0 = CX - (barsW + 12 + sw + 6 + uw) / 2, cy = CHIP_Y + CHIP_H / 2;
         for (int k = 0; k < n; k++) { int h = 8 + k * 26 / max(1, n - 1); fb.fillRect(x0 + k * (bw + bg), cy + 17 - h, bw, h, c565(k <= stepIdx ? stepCol : t.line)); }
         text(sv, x0 + barsW + 12, cy + 2, sf, big ? t.warn : t.ink, middle_left);
-        text(sUnits, x0 + barsW + 12 + sw + 6, cy + 6, &fonts::DejaVu24, t.ink2, middle_left);
+        if (uw) text(sUnits, x0 + barsW + 12 + sw + 6, cy + 6, &fonts::DejaVu24, t.ink2, middle_left);
       }
       for (int a = 0; a < 3; a++) {
         bool on = a == axis; int pw = pillW();
@@ -686,7 +688,8 @@ void loop() {
       if (ms < jogMuteUntil) jogMuteUntil = ms + 400;                  // the ring must rest before it jogs again
       else {
         undoUntil = 0;                                                 // a jog ends the undo window
-        if (!(stepIdx >= 3 && ms - lastClickMs < 330)) { Serial.printf("{\"k\":\"jog\",\"a\":\"%c\",\"i\":%d,\"n\":%d}\n", AX[axis], stepIdx, dir); lastClickMs = ms; stopUntil = ms + 1000; }
+        // every click goes out, as the signed count of this read (2-3 clicks in one read are not lost); Swarf banks them
+        Serial.printf("{\"k\":\"jog\",\"a\":\"%c\",\"i\":%d,\"n\":%d}\n", AX[axis], stepIdx, d); lastClickMs = ms; stopUntil = ms + 1000;
       }
     }
   }

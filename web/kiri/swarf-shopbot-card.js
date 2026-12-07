@@ -263,6 +263,7 @@
    *   const p = new Planner(machine)
    *   p.items(moves, startSteps)   -> iterator of item bytes
    *   p.stop()                     -> ramp down at the next tick it plans
+   *   p.lease = {axis, dir, end}   -> a bank jog (Swarf Dial): the move may go only to `end` (steps), ramping down to it
    * machine: { unit: {x,y,z} steps/mm, rampSpeed mm/s, startSpeed mm/s (default rampSpeed), rampRate mm,
    *            maxTickHz, minTickHz, invert: direction bits to flip (X 1, Y 2, Z 4) }
    */
@@ -280,6 +281,9 @@
       this.override = 1;                            // the feed override on cuts (1 = 100 %)
       this.rate = 1;                                // an air cut's speed (moves marked rehearse; nothing is cutting)
       this.halt = null;                             // 'stop' | null
+      // a bank jog's lease (the Swarf Dial): { axis, dir, end (steps) }. The move it rides on is long; the lease is how far
+      // it may go. Null for every other move. The end can be moved further along dir while the stream is read.
+      this.lease = null;
       this.at = null;                               // { steps, line, v } as planned so far
     }
 
@@ -427,6 +431,15 @@
             const want = Math.max(Math.min(s.feed * this.override, s.mv.vmax ?? Infinity), Math.min(s.mv.vmin ?? 0, s.feed));
             if (want !== s.feed * this.override) this.limited = true;
             v = Math.min(want, this.m.maxFeed || Infinity, s.vStart * Math.max(1, this.override) + k * sDone, s.vEnd * Math.max(1, this.override) + k * (s.len - sDone));
+            if (this.vLast != null) v = Math.min(v, this.vLast + k * mmPerTick);
+          }
+          // a lease: speed comes down along the normal ramp to the ramp speed at the lease end, and the stream ends there;
+          // an end moved further lets it rise again, no faster than the ramp allows
+          const L = this.lease;
+          if (L) {
+            const rem = (L.end - cur[L.axis]) * L.dir;
+            if (rem <= 0) { L.done = true; this.at = { steps: cur, line: ln, op: s.mv }; yield END; return true; }
+            v = Math.min(v, v0 + k * rem / u[L.axis]);
             if (this.vLast != null) v = Math.min(v, this.vLast + k * mmPerTick);
           }
           this.vLast = v;
