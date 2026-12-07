@@ -31,7 +31,7 @@
 static USBCDC DialSerial;
 #define Serial DialSerial
 
-#define FW "sk00000-023"
+#define FW "sk00000-024"
 
 static constexpr int PIN_RAIL1 = 1, PIN_RAIL2 = 2, PIN_POWER_LED = 40, PIN_BL = 46;
 static constexpr int PIN_ENC_A = 45, PIN_ENC_B = 42, PIN_ENC_SW = 41;
@@ -95,7 +95,7 @@ static char sPos[3][16] = {"0.0000", "0.0000", "0.0000"};
 static char sSteps[8][10] = {"0.01", "0.1", "1", "slow", "med", "fast"}, sStepsZ[8][10] = {"0.01", "0.1", "1", "slow", "fast"};
 static int nS = 6, nSZ = 5;
 // the gear it starts on and falls back to (after a minute idle or a run): Swarf says which (med in X/Y, 1 mm in Z)
-static int defS = 4, defSZ = 2;
+static int defS = 3, defSZ = 3;
 static bool zeroed[3] = {false, false, false}, hasPlate = false, plDoneSeen = false, plFailSeen = false;
 static int ov = 100, pr = 0, pid = 0, pathId = 0, px = -1, py = -1, wid = 0;
 static uint8_t path[480]; static int pathN = 0;   // the job's cut path, x,y pairs 0..255
@@ -105,7 +105,7 @@ static bool linked(uint32_t ms) { return heardMs && ms - heardMs < 1500; }
 // ---------- local choices ----------
 static int axis = 0;
 // the step, kept per axis family: Z never inherits an X/Y step (from 50 mm on X, Z would land on its largest)
-static int stepI[2] = {4, 2};
+static int stepI[2] = {3, 3};
 #define stepIdx (stepI[axis == 2 ? 1 : 0])
 static uint32_t stopUntil = 0;      // a press within this window after a jog (or while moving) is a stop, nothing else
 static uint32_t zeroPendMs = 0;     // a zero sent, waiting for Swarf to say it took

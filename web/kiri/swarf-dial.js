@@ -47,8 +47,8 @@
   const GEARS_XY = { mm: [['0.01', 0.01, 250], ['0.1', 0.1, 250], ['1', 1, 600], ...WORDS_XY], in: [['0.001', 0.0254, 250], ['0.01', 0.254, 250], ['0.05', 1.27, 600], ...WORDS_XY] };
   const WORDS_Z = [['slow', 0, 300], ['fast', 0, 900]];
   const GEARS_Z = { mm: [['0.01', 0.01, 150], ['0.1', 0.1, 150], ['1', 1, 300], ...WORDS_Z], in: [['0.001', 0.0254, 150], ['0.01', 0.254, 150], ['0.05', 1.27, 300], ...WORDS_Z] };
-  // the gear the dial starts on, and falls back to after a minute idle or a run: med in X/Y, 1 mm (0.05 in) in Z
-  const DEF = { in: [4, 2], mm: [4, 2] };
+  // the gear the dial starts on, and falls back to after a minute idle or a run: slow, in X/Y and in Z (Phil)
+  const DEF = { in: [3, 3], mm: [3, 3] };
   const LEASE_S = 0.8, LEASE_CLICKS = 20, CLICK_S = 0.35, IGNORE_MS = 250, MAX_N = 20;
   const UNDO_MS = 4000;
   const DIAL_XY_MAX = 2500 / 60;   // mm/s: the dial never jogs faster than this, whatever the speed row says

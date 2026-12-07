@@ -11,7 +11,7 @@
   'use strict';
   if (window.SwarfDialVirtual) return;
   window.SWARF_BUILDS = Object.assign(window.SWARF_BUILDS || {}, { 'swarf-dial-virtual.js': '__SWARF_BUILD__' });
-  const FW = 'sk00000-023v';
+  const FW = 'sk00000-024v';
   const THEMES = {
     swarf:   { bg: '#0a0808', pane: '#16110f', line: '#3a1e18', ink: '#e8e2d6', ink2: '#8a857c', accent: '#d02020', stop: '#d02020', tick: '#7a5a50', onAccent: '#fff', warn: '#e0a040', ok: '#3fbf6a', x: '#ff4fa8', y: '#5cdc48', z: '#2ccfe8', hi: '#000', lo: '#000', bevel: false },
     glass:   { bg: '#f1f1f2', pane: '#fafafa', line: '#d3d4d5', ink: '#212223', ink2: '#57585a', accent: '#3e4146', stop: '#c22a1d', tick: '#b1b2b4', onAccent: '#fff', warn: '#805a1e', ok: '#2e7d4f', x: '#e0479a', y: '#3c9230', z: '#0e8aae', hi: '#fff', lo: '#b1b2b4', bevel: false },
@@ -29,7 +29,7 @@
   const V = {
     skin: 'glass', st: 'off', m: '', u: 'in', pos: ['0.0000', '0.0000', '0.0000'], steps: ['0.01', '0.1', '1', 'slow', 'med', 'fast'], stepsz: ['0.01', '0.1', '1', 'slow', 'fast'], resumeHold: 0, stopY: -1, plateDrawn: false,
     zeroed: [false, false, false], why: '', whyMs: 0, heard: 0,
-    axis: 0, stepI: [4, 2], defS: 4, defSZ: 2, lastU: '', stopUntil: 0, zeroPendMs: 0, stepMode: false, tickTurn: 0, zeroHold: 0, zeroSentMs: 0, undoUntil: 0, flashMs: 0, flashDir: 0, lastClickMs: 0,
+    axis: 0, stepI: [3, 3], defS: 3, defSZ: 3, lastU: '', stopUntil: 0, zeroPendMs: 0, stepMode: false, tickTurn: 0, zeroHold: 0, zeroSentMs: 0, undoUntil: 0, flashMs: 0, flashDir: 0, lastClickMs: 0,
     btn: false, fired: false, btnT0: 0, mutedUntil: 0,
     plate: false, pl: '', plWhy: '', q: -1, qMs: 0, plDoneSeen: false, plFailSeen: false, wid: 0, jogMuteUntil: 0, swSeenMs: -1e9, undoHold: 0, zeroFlashMs: -1e9, lostRun: false, wasLive: false, lastFace: 'nolink', leds: Array(8).fill('#000'), ov: 100, ovk: 'feed', pr: 0, pid: 0, px: -1, py: -1, path: null, pathId: 0
   };

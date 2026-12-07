@@ -25,13 +25,13 @@ draws the same faces; keep it in step with `swarf_dial/swarf_dial.ino`.
 - `{"t":"hi"}` when the port opens. It is sent again, at most every 0.5 s, whenever a line arrives from a dial Swarf isn't hearing as live (after a stall on the laptop). The dial answers hello and is live again without a re-plug.
 - The status, 5 to 10 times a second and on every change, only while the dial is live. Silence means the dial shows "no link".
   - It looks like `{"t":"s","st":"idle|moving|running|paused|off","m":"ShopBot|MR-1|sim","u":"in|mm","x":"1.250","y":..,"z":..,`
-    `"zx":1,"zy":1,"zz":0,"steps":["0.01","0.1","1","slow","med","fast"],"stepsz":["0.01","0.1","1","slow","fast"],"sd":4,"sdz":2,`
+    `"zx":1,"zy":1,"zz":0,"steps":["0.01","0.1","1","slow","med","fast"],"stepsz":["0.01","0.1","1","slow","fast"],"sd":3,"sdz":3,`
     `"skin":"swarf|glass|classic","why":"a refusal","wid":12,"undo":"z","plate":1,"ptr":"150 mm","pl":"|touching|done|fail","pw":"why it failed",`
     `"ov":100,"ovk":"feed|air","pid":7,"pr":0..1000,"px":0..255,"py":0..255,"tl":"7 min","te":"2:13 PM"}`
   - `tl`/`te` only while a job runs: the time left at the speed it runs now, and the clock it ends at. The running face shows them big, with the progress on the rim.
   - Positions are work positions in Swarf's units (3 places in inches).
   - `steps`/`stepsz` are the gear names to show: a size (the units follow it) or a word (nothing follows). In inches the sizes are `0.001`, `0.01`, `0.05`.
-  - `sd`/`sdz` are the default gear indexes (med in X/Y, 1 mm or 0.05 in in Z). The dial starts on them, takes them again when the units change, and falls back to them after a minute idle or a run.
+  - `sd`/`sdz` are the default gear indexes (slow, in X/Y and in Z). The dial starts on them, takes them again when the units change, and falls back to them after a minute idle or a run.
   - A `why` shows for 4 s, and again on each new `wid`.
 - The path, once per job (and on `{"k":"path"}`): `{"t":"p","id":7,"pts":[x,y,x,y,...]}`. It holds at most 240 points of the job's cutting moves in XY, scaled to 0..255 in their own box with the aspect kept.
 
