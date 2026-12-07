@@ -381,7 +381,7 @@
     if (K.port) { await drop(); return; }
     let p;
     try { p = await navigator.serial.requestPort({ filters: [{ usbVendorId: VID }] }); }
-    catch (e) { R() && R().tell('No dial picked. Plug the Swarf Dial in, press connect dial, and pick "USB JTAG/serial debug unit" in the box under the address bar.', 'warn'); return; }
+    catch (e) { R() && R().tell('No dial picked. Plug the Swarf Dial in, press connect dial, and pick "Swarf Dial" in the box under the address bar.', 'warn'); return; }
     if (!(await openPort(p))) { R() && R().tell('The dial did not open: another tab or program has it. Close that, then press connect dial again.', 'warn'); return; }
     // no hello within 2 s: a port, but not running the dial's firmware
     setTimeout(() => { if (K.port === p && !K.live) R() && R().tell('That port is not answering as the Swarf Dial: is the dial firmware on it?', 'warn'); }, 2000);

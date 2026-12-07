@@ -14,8 +14,8 @@ USB-C cable to the computer running Swarf.
 ## Build
 - **Board package:** Arduino IDE or arduino-cli, with the Espressif ESP32 core 3.x.
 - **Board:** ESP32S3 Dev Module, with PSRAM: OPI PSRAM, Flash size: 16 MB, Partition scheme: 3MB APP with 9.9MB FATFS (app3M_fat9M_16MB),
-  and USB CDC on boot: enabled.
-  - The FQBN: `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=cdc`
+  USB mode: USB-OTG (TinyUSB), and USB CDC on boot: disabled (the sketch starts its own port, named "Swarf Dial").
+  - The FQBN: `esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=default,USBMode=default,UploadMode=cdc`
 - **Libraries.** None of these are included here; install them yourself.
   - **LovyanGFX.** This panel needs the copy that ships in Elecrow's repo for the board:
     https://github.com/Elecrow-RD/CrowPanel-1.46inch-HMI-ESP32-Rotary-Display (under
@@ -37,3 +37,5 @@ USB-C cable to the computer running Swarf.
 ## Licence
 The firmware and these notes are part of Swarf (see `license.md` at the top of this repo). The libraries above
 keep their own licences.
+
+If a flash ever leaves the dial with no USB port: hold BOOT on the back while plugging it in, then flash again.

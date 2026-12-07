@@ -25,8 +25,13 @@
 #include <cst816t.h>
 #include <Adafruit_NeoPixel.h>
 #include <Preferences.h>
+#include "USB.h"
+// USB mode USB-OTG (TinyUSB), CDC on boot off: the sketch starts its own serial port after naming the device, so the
+// browser's port picker says "Swarf Dial" (the chip's built-in port can only say "USB JTAG/serial debug unit").
+static USBCDC DialSerial;
+#define Serial DialSerial
 
-#define FW "sk00000-022"
+#define FW "sk00000-023"
 
 static constexpr int PIN_RAIL1 = 1, PIN_RAIL2 = 2, PIN_POWER_LED = 40, PIN_BL = 46;
 static constexpr int PIN_ENC_A = 45, PIN_ENC_B = 42, PIN_ENC_SW = 41;
@@ -568,8 +573,12 @@ static void leds(uint32_t ms, int f) {
 }
 
 void setup() {
+  // its own USB name (Espressif's vendor id 0x303A stays, so Swarf still finds it); the chip's built-in port could only say "USB JTAG/serial debug unit"
+  USB.productName("Swarf Dial");
+  USB.manufacturerName("renato.design");
   Serial.setRxBufferSize(4096);
   Serial.begin(115200);
+  USB.begin();   // after the names: the device shows up as "Swarf Dial"
   pinMode(PIN_POWER_LED, OUTPUT); digitalWrite(PIN_POWER_LED, LOW);
   pinMode(PIN_RAIL1, OUTPUT); pinMode(PIN_RAIL2, OUTPUT);
   digitalWrite(PIN_RAIL1, HIGH); digitalWrite(PIN_RAIL2, HIGH);
