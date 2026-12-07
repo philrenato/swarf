@@ -42,10 +42,10 @@ A gear is a step size and a speed. Fine gears move exactly one step a click; slo
 |---|---|---|
 | X/Y mm | 0.01, 0.1, 1 mm | 250, 250, 600 |
 | X/Y in | 0.001, 0.01, 0.05 in | 250, 250, 600 |
-| X/Y slow, med, fast | 0.3 s of travel (3, 7.5, 12.5 mm) | 600, 1500, 2500 |
+| X/Y slow, med, fast | 0.35 s of travel (3.5, 8.75, 14.6 mm) | 600, 1500, 2500 |
 | Z mm | 0.01, 0.1, 1 mm | 150, 150, 300 |
 | Z in | 0.001, 0.01, 0.05 in | 150, 150, 300 |
-| Z slow, fast | 0.3 s of travel (1.5, 4.5 mm) | 300, 900 |
+| Z slow, fast | 0.35 s of travel (1.75, 5.25 mm) | 300, 900 |
 
 Never above 2500 mm/min from the dial, nor above the laptop's jog speed row.
 
