@@ -43,7 +43,8 @@
   const VID = 0x303A;
   // gears per unit and axis, slowest first: [label, mm a click (0 = continuous: 0.35 s of travel), nominal mm/min].
   // The label is what the dial shows (sizes get the units after them, words do not).
-  const WORDS_XY = [['slow', 0, 600], ['med', 0, 1500], ['fast', 0, 2500]];
+  // med 2100 mm/min = 35 mm/s: the ShopBot's Y is quietest there and it is above X's rough band (docs/shopbot-motion.md); 1500 rattled Y (Phil)
+  const WORDS_XY = [['slow', 0, 600], ['med', 0, 2100], ['fast', 0, 2500]];
   const GEARS_XY = { mm: [['0.01', 0.01, 250], ['0.1', 0.1, 250], ['1', 1, 600], ...WORDS_XY], in: [['0.001', 0.0254, 250], ['0.01', 0.254, 250], ['0.05', 1.27, 600], ...WORDS_XY] };
   const WORDS_Z = [['slow', 0, 300], ['fast', 0, 900]];
   const GEARS_Z = { mm: [['0.01', 0.01, 150], ['0.1', 0.1, 150], ['1', 1, 300], ...WORDS_Z], in: [['0.001', 0.0254, 150], ['0.01', 0.254, 150], ['0.05', 1.27, 300], ...WORDS_Z] };
