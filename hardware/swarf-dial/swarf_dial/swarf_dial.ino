@@ -820,6 +820,12 @@ void loop() {
     // reads through the cache. ~26 ms a frame at 80 MHz.
     fb.pushSprite(0, 0);
   }
-  if (shot) { shot = false; Serial.printf("SHOT 360 360\n"); Serial.write((const uint8_t*)fb.getBuffer(), 360 * 360 * 2); Serial.flush(); }
+  // the USB-OTG port's write gives up when its buffer is full: keep writing until every byte is out (2 s with no progress = give up)
+  if (shot) {
+    shot = false; Serial.printf("SHOT 360 360\n");
+    const uint8_t* p = (const uint8_t*)fb.getBuffer(); size_t left = 360 * 360 * 2; uint32_t t0 = millis();
+    while (left && millis() - t0 < 2000) { size_t n = Serial.write(p, min(left, (size_t)4096)); if (n) { p += n; left -= n; t0 = millis(); } else delay(1); }
+    Serial.flush();
+  }
   leds(ms, face(ms));
 }
