@@ -20,7 +20,7 @@
   // layout: the firmware's numbers
   // the face is round: each row is as wide as the glass allows at its height, clear of the rim and the ticks
   const CX = 180, CY = 180, PILL_Y = 232, PILL_H = 60, PILL_GAP = 6, CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
-  const PLATE = { x: 130, y: 56, w: 100, h: 40 };
+  const PLATE = { x: 120, y: 56, w: 120, h: 40 };
   // classic's square corners need narrower pills to stay off the ticks
   const pillW = () => (T().bevel ? 72 : 78);
   const pillX = a => CX - (pillW() * 3 + PILL_GAP * 2) / 2 + a * (pillW() + PILL_GAP);
@@ -318,17 +318,24 @@
       arrowShape(side, hot ? mixHex(col, t.ink, 0.5) : col);
     }
     if (!label) return;
-    // the words, inside each arrow: what moves (18, grey) over where it goes (24, the axis colour); on Z beside the plate button, the one word
-    const z = V.plateDrawn, name = V.dn[on];
-    const widest = px => Math.max(...sides.map(([, w]) => (w ? textW(w, px) : 0)));
-    const fits = (w, y, px) => 14 + w <= Math.sqrt(143 * 143 - (CY - (y + px / 2)) ** 2);
-    const yD = z ? PLATE.y + PLATE.h / 2 + 1 : 88, yN = 64;
-    let px = 24; if (!sides.every(([, w]) => !w || fits(textW(w, px), yD, px))) px = 18;
+    const wc = mute ? t.ink2 : ac, z = V.plateDrawn, yC = PLATE.y + PLATE.h / 2 + 1;
+    if (z) {   // Z with the plate button: no room for words beside it, so a chevron each side: up on the right, down on the left
+      const hot = side => flash && !mute && V.flashDir === side;
+      for (const [side, word] of sides) {
+        if (!word) continue;
+        const x = CX + side * 79, y = yC, up = side > 0;
+        g.beginPath(); if (up) { g.moveTo(x - 9, y + 8); g.lineTo(x + 9, y + 8); g.lineTo(x, y - 8); } else { g.moveTo(x - 9, y - 8); g.lineTo(x + 9, y - 8); g.lineTo(x, y + 8); }
+        g.closePath(); g.fillStyle = wc; g.fill();
+      }
+      return;
+    }
+    // the subject once, centred between the arrows (18, grey); the destinations 24 in the axis colour, each clear of its arrow by 8 px
+    const yD = 90, yN = 64, name = V.dn[on];
+    if (name) text(name, CX, yN, 18, t.ink2);
     for (const [side, word] of sides) {
       if (!word) continue;
-      const al = side > 0 ? 'left' : 'right', x = CX + side * (z ? PLATE.w / 2 + 4 : 14);
-      text(word, x, yD, px, mute ? t.ink2 : ac, al);
-      if (name && !z) text(name, x, yN, 18, t.ink2, al);
+      const lim = Math.sqrt(139 * 139 - (CY - (yD + 12)) ** 2), off = Math.max(6, Math.min(14, lim - textW(word, 24)));
+      text(word, CX + side * off, yD, 24, wc, side > 0 ? 'left' : 'right');
     }
   }
   // STOP: a pill with a ring mark, never the e-stop's mushroom

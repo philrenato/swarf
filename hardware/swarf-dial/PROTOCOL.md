@@ -28,8 +28,8 @@ draws the same faces; keep it in step with `swarf_dial/swarf_dial.ino`.
     `"zx":1,"zy":1,"zz":0,"steps":["0.01","0.1","1","slow","med","fast"],"stepsz":["0.01","0.1","1","slow","fast"],"sd":3,"sdz":3,`
     `"skin":"swarf|glass|classic","why":"a refusal","wid":12,"undo":"z","plate":1,"ptr":"150 mm","pl":"|touching|done|fail","pw":"why it failed",`
     `"ov":100,"ovk":"feed|air","pid":7,"pr":0..1000,"px":0..255,"py":0..255,"tl":"7 min","te":"2:13 PM",`
-    `"dn":["table","router","bit"],"dl":["to wall","to shop","down"],"dr":["to storage","to wall","up"]}`
-  - `dn`/`dl`/`dr`, per axis X, Y, Z: what moves, and the words for the ring turned left (counter-clockwise) and right (clockwise), at most 10 characters each. The jog face draws an arrow on each side of the 12 o'clock index with these words. An empty word, or no field (an older Swarf), draws no arrow on that side. MR-1's orientation is unknown, so it sends `""` for `dn` and `X-`/`Y-`, `X+`/`Y+` for the turns.
+    `"dn":["table","router","bit"],"dl":["wall","shop","down"],"dr":["storage","wall","up"]}`
+  - `dn`/`dl`/`dr`, per axis X, Y, Z: what moves, and the words for the ring turned left (counter-clockwise) and right (clockwise), at most 10 characters each. The jog face draws an arrow on each side of the 12 o'clock index with the destination words, and the subject (`dn`) once between them. An empty word, or no field (an older Swarf), draws no arrow on that side. MR-1's orientation is unknown, so it sends `""` for `dn` and `X-`/`Y-`, `X+`/`Y+` for the turns.
   - `tl`/`te` only while a job runs: the time left at the speed it runs now, and the clock it ends at. The running face shows them big, with the progress on the rim.
   - Positions are work positions in Swarf's units (3 places in inches).
   - `steps`/`stepsz` are the gear names to show: a size (the units follow it) or a word (nothing follows). In inches the sizes are `0.001`, `0.01`, `0.05`.

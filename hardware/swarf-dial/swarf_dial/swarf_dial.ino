@@ -156,7 +156,7 @@ static int jList(const char* s, const char* key, char (*out)[10]) {
   }
   return k;
 }
-// a list of up to three short words ("to storage" is 10 characters: jList's 9 would cut it); none sent = all empty
+// a list of up to three short words (words up to 10 characters: jList cuts at 9); none sent = all empty
 static void jWords(const char* s, const char* key, char (*out)[12]) {
   for (int k = 0; k < 3; k++) out[k][0] = 0;
   char pat[16]; snprintf(pat, sizeof pat, "\"%s\":[", key);
@@ -268,7 +268,7 @@ static constexpr int CX = 180, CY = 180;
 // the face is round: each row is as wide as the glass allows at its height, clear of the rim and the ticks
 static constexpr int PILL_Y = 232, PILL_H = 60, PILL_GAP = 6;
 static constexpr int CHIP_Y = 162, CHIP_W = 236, CHIP_H = 60;
-static constexpr int PLX = 130, PLY = 56, PLW = 100, PLH = 40;
+static constexpr int PLX = 120, PLY = 56, PLW = 120, PLH = 40;
 static constexpr int PB = 96, PBX = CX - PB / 2, PBY = 60;   // clear of the header, and of the time left under it
 // classic's square corners need narrower pills to stay off the ticks
 static int pillW() { return T().bevel ? 72 : 78; }
@@ -396,18 +396,24 @@ static void jogArrows(uint32_t ms, bool mute, const Theme& t, uint32_t ac, bool 
     arrowShape(side, flash && !mute && flashDir == side ? mix(col, t.ink, 0.5f) : col);
   }
   if (!label) return;
-  // the words, inside each arrow: what moves (18, grey) over where it goes (24, the axis colour; 18 when 24 does not fit);
-  // on Z beside the plate button, the one word
-  bool z = plateDrawn; const char* name = sDn[axis];
-  int yD = z ? PLY + PLH / 2 + 1 : 88, yN = 64, px = 24;
+  uint32_t wc = mute ? t.ink2 : ac;
+  if (plateDrawn) {   // Z with the plate button: no room for words beside it, so a chevron each side: up on the right, down on the left
+    for (int i = 0; i < 2; i++) {
+      if (!w[i][0]) continue;
+      int x = CX + (i ? 79 : -79), y = PLY + PLH / 2 + 1;
+      if (i) fb.fillTriangle(x - 9, y + 8, x + 9, y + 8, x, y - 8, c565(wc)); else fb.fillTriangle(x - 9, y - 8, x + 9, y - 8, x, y + 8, c565(wc));
+    }
+    return;
+  }
+  // the subject once, centred between the arrows (18, grey); the destinations 24 in the axis colour, each clear of its arrow by 8 px
+  const int yD = 90, yN = 64;
+  if (sDn[axis][0]) text(sDn[axis], CX, yN, &fonts::DejaVu18, t.ink2);
   fb.setFont(&fonts::DejaVu24);
-  for (int i = 0; i < 2; i++) if (w[i][0]) { float dy = (float)(CY - (yD + 12)); int lim = (int)sqrtf(143.0f * 143 - dy * dy); if (14 + fb.textWidth(w[i]) > lim) px = 18; }
   for (int i = 0; i < 2; i++) {
     if (!w[i][0]) continue;
-    int side = i ? 1 : -1, x = CX + side * (z ? PLW / 2 + 4 : 14);
-    textdatum_t dl = side > 0 ? middle_left : middle_right;
-    text(w[i], x, yD, px == 24 ? &fonts::DejaVu24 : &fonts::DejaVu18, mute ? t.ink2 : ac, dl);
-    if (name[0] && !z) text(name, x, yN, &fonts::DejaVu18, t.ink2, dl);
+    float dy = (float)(CY - (yD + 12)); int lim = (int)sqrtf(139.0f * 139 - dy * dy);
+    int off = max(6, min(14, lim - (int)fb.textWidth(w[i])));
+    text(w[i], CX + (i ? off : -off), yD, &fonts::DejaVu24, wc, i ? middle_left : middle_right);
   }
 }
 static void header(uint32_t ms, const Theme& t) {

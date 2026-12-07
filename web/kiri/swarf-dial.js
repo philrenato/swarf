@@ -103,7 +103,7 @@
     const n = machineName();
     if (n === 'MR-1') return { dn: ['', '', ''], dl: ['X-', 'Y-', 'down'], dr: ['X+', 'Y+', 'up'] };
     if (!n) return { dn: ['', '', ''], dl: ['', '', ''], dr: ['', '', ''] };
-    return { dn: ['table', 'router', 'bit'], dl: ['to wall', 'to shop', 'down'], dr: ['to storage', 'to wall', 'up'] };
+    return { dn: ['table', 'router', 'bit'], dl: ['wall', 'shop', 'down'], dr: ['storage', 'wall', 'up'] };
   }
 
   // ---------------------------------------------------------------- swarf → dial
