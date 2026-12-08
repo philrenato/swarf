@@ -74,6 +74,17 @@ const ok = (c, what) => { assert.ok(c, what); n++; };
   ok(m.state.note === 'program finished' && near(m.state.pos.x, 200) && near(m.state.pos.y, 50), `finished: ${m.state.note} ${JSON.stringify(m.state.pos)}`);
   ok(!m.state.raised, 'raised cleared');
 }
+{ // paused on the way in (router not on yet): the plan's own way in goes on from up there, no trip down and back
+  const { m, R, M } = await machine();
+  m.zero('xyz');
+  const plan = m.plan({ name: 'w', moves: [{ x0: 50, y0: 50, z0: -3, x: 100, y: 50, z: -3, feed: 76.2, line: 3 }], spindle: true, source: { units: 'mm', unsupported: [], moves: [], events: [] } });
+  const at = { x: 0, y: 0, z: 0 }, now = { x: 0, y: 0, z: M.RAISE };
+  const rp = R.resumeFrom(plan, 0, at, m.planCfg(), now);
+  const mv = rp.steps.filter(x => x.move);
+  ok(mv[0].move.z >= 25.4 - 1e-6, `first move stays above safe Z: ${JSON.stringify(mv[0].move)}`);
+  ok(!mv.slice(0, 2).some(x => x.move.z < 25.4 - 1e-6), 'no trip down to where it stopped first');
+  ok(rp.problems.length === 0 && rp.steps.some(x => x.router === true), `then the way in as planned (${R.entryWords(rp)})`);
+}
 { // paused on a travel at safe Z: capped at 2.5 in over the zero
   const { m, M } = await machine();
   m.zero('xyz');

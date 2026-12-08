@@ -41,7 +41,7 @@ export async function cam_slice(settings, widget, onupdate, ondone) {
     // merge overlapping tabs. A tab placed twice on the same spot (a double click) is dropped, not
     // merged: two copies of the same box sliced as one cancel out to nothing, and the part lost its tab
     // (and every toolpath in the file failed with it)
-    const same = (b1, b2) => b1.min.distanceTo(b2.min) < 0.01 && b1.max.distanceTo(b2.max) < 0.01;
+    const same = (b1, b2) => b1.min.distanceTo(b2.min) < 0.5 && b1.max.distanceTo(b2.max) < 0.5;
     for (let i=0; i<tabW.length; i++) {
         if (tabW[i].del) continue;
         for (let j=i+1; j<tabW.length; j++) {

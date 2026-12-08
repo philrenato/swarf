@@ -481,6 +481,36 @@ try {
       return out;
     });
     check(!r.blocked && !r.bad && r.items.some(t => /in inches: its cut is 2 × 1 in \(50\.8 × 25\.4 mm\), 0\.125 in \(3\.2 mm\) deep/.test(t)), `inch file: runs, checklist in both units [${r.items.find(t => /inches/.test(t)) || r.bad || r.title}]`);
+    // 12-08 (Phil): a stop (the e-stop pressed instead of pause) resumes where it stopped, as a pause does
+    {
+      await page.evaluate(() => { window.__stub.state.realtime = true; });
+      await page.evaluate(() => { const c = document.querySelector('#swarf-run .sr-actions .cut'); c.click(); });
+      await page.waitForFunction(() => document.querySelector('#swarf-run .sr-sheet.on .go'), { timeout: 5000 });
+      await page.evaluate(() => { for (const c of document.querySelectorAll('.sr-sheet.on input[type=checkbox]')) c.click(); document.querySelector('#swarf-run .sr-sheet.on .go').click(); });
+      await page.waitForFunction(() => { const st = window.__swarfRun.state.machine.state; return st.running && st.pos.z < -0.5; }, { timeout: 30000 });
+      await new Promise(r => setTimeout(r, 400));
+      await page.evaluate(() => document.querySelector('#swarf-run .sr-actions .stop').click());
+      await page.waitForFunction(() => !window.__swarfRun.state.machine.state.running, { timeout: 10000 });
+      await new Promise(r => setTimeout(r, 400));
+      const at = await page.evaluate(() => ({ ...window.__swarfRun.state.machine.state.pos }));
+      const hb = await page.evaluate(() => { const b = document.querySelector('#swarf-run .sr-held'); return b && b.offsetParent ? b.textContent : ''; });
+      const say = await page.evaluate(() => document.querySelector('.sr-say').textContent);
+      check(/^resume where it stopped \(line \d+\)$/.test(hb) && /resume where it stopped carries on from the exact spot/.test(say), `stopped: "${hb}" / "${say.slice(0, 90)}"`);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/stopped-held.png` });
+      await page.evaluate(() => document.querySelector('#swarf-run .sr-held').click());
+      await new Promise(r => setTimeout(r, 300));
+      const card = await page.evaluate(() => ({ h2: (document.querySelector('#swarf-run .sr-sheet.on h2') || {}).textContent, go: document.querySelector('#swarf-run .sr-sheet.on .go').disabled, way: (document.querySelector('#swarf-run .sr-sheet.on .sr-way') || {}).textContent, n: document.querySelectorAll('#swarf-run .sr-sheet.on input[type=checkbox]').length }));
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/stopped-card.png` });
+      check(/^Resume at line \d+, where it\sstopped\?$/.test(card.h2) && card.go && card.n === 4 && /^On resume: up to .*the router on, slowly down to Z/.test(card.way), `the card asks first, resume greyed until ticked (${JSON.stringify(card)})`);
+      await page.evaluate(() => { for (const c of document.querySelectorAll('#swarf-run .sr-sheet.on input[type=checkbox]')) c.click(); document.querySelector('#swarf-run .sr-sheet.on .go').click(); });
+      await page.waitForFunction(() => window.__swarfRun.state.machine.state.running, { timeout: 5000 }).catch(() => {});
+      const back = await page.evaluate(() => ({ running: window.__swarfRun.state.machine.state.running, note: window.__swarfRun.state.machine.state.note }));
+      await page.evaluate(() => { window.__stub.state.realtime = false; });
+      await page.waitForFunction(() => !window.__swarfRun.state.machine.state.running, { timeout: 60000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 400));
+      const fin = await page.evaluate(() => ({ note: window.__swarfRun.state.machine.state.note, stoppedAt: window.__swarfRun.state.stoppedAt, held: !!window.__swarfRun.state.machine.state.held }));
+      check(back.running && fin.note === 'program finished' && !fin.stoppedAt && !fin.held, `resumed and finished from Z ${at.z.toFixed(2)} (${back.note} → ${fin.note}, stopped line ${fin.stoppedAt})`);
+    }
   }
   if (FILE) {
     await page.evaluate((t) => window.__swarfRun.loadProgram('part.sbp', t, 'file'), readFileSync(FILE, 'latin1'));

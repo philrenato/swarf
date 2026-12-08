@@ -227,6 +227,7 @@
     // true when set; false while moving (nothing changes, and the caller must not mark the axis zeroed)
     zero(axes) {
       if (this.busy()) { this.set({ note: 'not now: the machine is still moving. Wait until it stops' }); return false; }
+      this.dropHeld();
       const pos = { ...this.state.pos };
       if (axes.includes('z')) this.boardZ -= pos.z;          // the board stays where it is; its Z number moves
       this.mabs();
@@ -238,6 +239,7 @@
     setWork(axis, v) {
       if (!isFinite(v)) return false;
       if (this.busy()) { this.set({ note: 'not now: the machine is still moving. Wait until it stops' }); return false; }
+      this.dropHeld();
       const pos = { ...this.state.pos };
       if (axis === 'z') this.boardZ += v - pos.z;
       this.mabs(); this.wOff[axis] += pos[axis] - v;
@@ -269,6 +271,7 @@
       // as the ShopBot refuses it (never a plan run from wherever the bit has gone)
       const p = this.state.pos;
       if (plan.from && Math.hypot(p.x - plan.from.x, p.y - plan.from.y, p.z - plan.from.z) > 0.05) { this.set({ note: 'not run: the bit has moved since this plan was made' }); return; }
+      this.dropHeld();
       this.queue = [];
       this.planHold = plan.hold;
       this.set({ running: true, paused: false, preview: false, spindle: plan.live, line: 0, toolChange: false, resumeLine: 0, note: 'running', override: 100 });   // a dial's feed from the last run never carries over
@@ -302,13 +305,35 @@
         });
       });
     }
+    dropHeld() { if (this.held) { this.held = null; this.set({ held: null }); } }
     resume() {
+      // a stopped job: up, over and down to where it stopped (the bit may have been jogged), then the rest
+      if (!this.state.paused && this.held && !this.state.running) {
+        if (this.busy()) return;
+        const h = this.held, p = this.state.pos, hi = Math.max(p.z, h.at.z, 25.4);
+        this.held = null;
+        this.queue = [];
+        this.stopped = false;
+        this.planHold = h.planHold;
+        this.set({ running: true, paused: false, held: null, spindle: h.spindle, toolChange: false, resumeLine: 0, note: 'running' });
+        this.moveTo({ ...p, z: hi }, this.jogSpeed.z, h.line);
+        this.moveTo({ ...h.at, z: hi }, this.jogSpeed.xy, h.line);
+        this.moveTo(h.at, 10, h.line);
+        for (const q of h.queue) this.moveTo(q, q.speed, q.line);
+        return;
+      }
       if (!this.state.paused || this.state.raising) return;
       if (this.parkAt) { const a = this.parkAt; this.parkAt = null; this.queue.unshift({ x: a.x, y: a.y, z: a.z, speed: 25.4, line: this.state.line, park: true }); }
       this.set({ paused: false, raised: 0, note: 'running' });
     }
     stop() {
       if (this.homing) this.homeAbort = true;
+      // a job stopped partway is kept to resume, as on the ShopBot (the raise's way back is not the job)
+      const rest = this.state.running ? this.queue.filter(q => !q.park) : [];
+      if (rest.length) {
+        this.held = { queue: rest.map(q => ({ ...q })), at: { ...(this.parkAt || this.state.pos) }, line: rest[0].line || this.state.line, spindle: this.state.spindle, planHold: this.planHold };
+        this.set({ held: { line: this.held.line } });
+      }
       this.parkAt = null;
       if (this.state.raised || this.state.raising) this.set({ raised: 0, raising: false });
       this.queue = [];

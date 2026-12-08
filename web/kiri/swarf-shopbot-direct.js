@@ -146,6 +146,7 @@
       this.flip[axis] = !!on;
       this.planner.m.invert = this.invertMask();
       this.steps[axis] = -this.steps[axis];
+      this.dropHeld();
       this.origin[axis] = this.steps[axis];
       if (axis !== 'z') this.homeOrigin = null;
       try { localStorage.setItem(FLIP_KEY, JSON.stringify(this.flip)); localStorage.setItem(ORIGIN_KEY, JSON.stringify(this.origin)); } catch (e) { /* private window */ }
@@ -613,6 +614,7 @@
     setWork(axis, v) {
       if (!isFinite(v)) return false;
       if (this.busy()) { this.set({ note: 'not now: the machine is still moving. Wait until it stops' }); return false; }
+      this.dropHeld();
       this.origin[axis] = this.steps[axis] - v * this.cfg.unit[axis];
       try { localStorage.setItem(ORIGIN_KEY, JSON.stringify(this.origin)); } catch (e) { /* private window */ }
       this.set({ pos: this.work(this.steps), note: `${axis.toUpperCase()} set to ${v}` });
@@ -678,6 +680,7 @@
     // and the caller must not mark the axis zeroed
     zero(axes) {
       if (this.busy()) { this.set({ note: 'not now: the machine is still moving. Wait until it stops' }); return false; }
+      this.dropHeld();
       for (const a of axes) this.origin[a] = this.steps[a];
       try { localStorage.setItem(ORIGIN_KEY, JSON.stringify(this.origin)); } catch (e) { /* private window */ }
       this.set({ pos: this.work(this.steps), note: `zeroed ${axes.toUpperCase()}` });
@@ -736,6 +739,7 @@
           const c = await this.seek(a, slow, H.backOff * 2);
           await this.card.setBlocks(WINDOW, 149);
           if (c === null) break;
+          this.dropHeld();
           this.origin[a] = Math.round(c - H.offset[a] * u[a]);
         }
         if (!this.homeAbort && !this.homeFail) {
@@ -826,6 +830,7 @@
         for (const speed of [P.fast, P.slow]) {
           const c = await this.seek('z', Math.min(speed, this.cfg.jog.z), travel, sensor, what);
           if (c === null || this.homeAbort) break;
+          this.dropHeld();
           this.origin.z = Math.round(c - P.thickness * u);
           this.set({ pos: this.work(this.steps) });
           await this.card.setBlocks(WINDOW, 149);
@@ -951,6 +956,7 @@
       if (this.busy()) return;
       const why = this.refuse(plan);
       if (why) { this.set({ note: why }); return; }
+      this.dropHeld();
       const ops = this.opsOf(plan, this.outputs);
       // each job starts at its own feeds; an air cut at the plan's rate (swarf-run-parse.js AIR_RATE),
       // which its slider then moves between 50 and 400 %
@@ -1032,6 +1038,13 @@
       }
       const stopped = this.halted === 'stop';
       this.halted = null;
+      // a stop (the button, any key's stop, or the floor e-stop by mistake) keeps the job as a pause
+      // does: where it stopped, the plan, the move it was in. Resume after a stop runs the same way
+      // back as after a pause, once the student says nothing has moved (Phil 12-08)
+      if (stopped && this.job && this.job.plan && at) {
+        const i = at && at.op ? ops.indexOf(at.op) : ops.findIndex(o => o.line === at.line && o.out === undefined && o.dwell === undefined);
+        if (i >= 0 && ops[i].si !== undefined) this.hold_(this.job.plan, ops[i].si, ops[i].line);
+      }
       if (stopped) this.quiet();
       if (stopped && !(await this.outputsOff())) this.set({ routerUnknown: true });
       const live = this.job && this.job.spindle;
@@ -1069,8 +1082,39 @@
     // on up there, the file's outputs as they were, slowly back down, then the rest of the job.
     // The page shows it and arms it like any other; never the router with the bit in the cut.
     resumePlan() {
+      if (!this.state.paused && this.held && !this.state.running && !this.raising) {
+        const h = this.held;
+        return root.SwarfRunPlan.resumeFrom(h.plan, h.step, h.at, this.planCfg(), this.state.pos, this.planCtx());
+      }
       if (!this.state.paused || !this.job || !this.job.rest || this.raising) return null;
       return root.SwarfRunPlan.resumeFrom(this.job.plan, this.job.restStep, this.job.haltAt, this.planCfg(), this.state.pos);
+    }
+
+    // A stopped job, kept to resume: the plan, the step it stopped in, where the bit was (work mm),
+    // and the machine's own position then (the card's count and the zero), which resume checks.
+    hold_(plan, step, line, at) {
+      this.held = { plan, step, line, at: { ...(at || this.state.pos) }, steps: { ...this.steps }, origin: { ...this.origin } };
+      this.set({ held: { line } });
+    }
+    // anything that moves the zero (or a new job) ends it: its stop point no longer means the same spot
+    dropHeld() { if (this.held) { this.held = null; this.set({ held: null }); } }
+    // whether the machine still is where the held job left it: the same zero, and the card's own count
+    // of steps where the bit was put since (a jog moves both the same way)
+    heldIntact(h = this.held) {
+      if (!h) return false;
+      const same = a => Math.abs(this.origin[a] - h.origin[a]) < 1;
+      return ['x', 'y', 'z'].every(same);
+    }
+    // After the e-stop swarf lets go of the machine; connected again, the stopped job comes back only
+    // if the card never lost its count (it stayed powered: the same steps it had at the stop, give or
+    // take three) and the zero is the one the job ran on.
+    adopt(h) {
+      if (!h || !this.card || this.state.running) return false;
+      const steady = ['x', 'y', 'z'].every(a => Math.abs(this.steps[a] - h.steps[a]) <= 3);
+      if (!steady || !this.heldIntact(h)) return false;
+      this.held = { ...h };
+      this.set({ held: { line: h.line } });
+      return true;
     }
 
     // While paused, the bit straight up out of the part (an inch and a half), to look at the cut or
@@ -1101,6 +1145,7 @@
       });
     }
     async resume(plan) {
+      if (!this.state.paused && this.held && !this.state.running) return this.resumeHeld(plan);
       if (!this.state.paused || !this.job || !this.job.rest || this.raising) return;
       if (this.state.routerUnknown) { this.set({ note: 'not resumed: the router\'s state is unknown. Press the red e-stop on the floor, then end the job' }); return; }
       const why = this.refuse(plan) || (plan.resumes !== this.job.plan.id ? 'not resumed: that plan does not continue this job' : '');
@@ -1117,12 +1162,32 @@
       this.go(ops);
     }
 
+    // resume a stopped job: its own checked, armed plan from where the bit is now
+    async resumeHeld(plan) {
+      const h = this.held;
+      if (this.busy()) return;
+      if (!this.heldIntact()) { this.dropHeld(); this.set({ note: 'not resumed: the zero changed since it stopped' }); return; }
+      const why = this.refuse(plan) || (!plan || plan.resumes !== h.plan.id ? 'not resumed: that plan does not continue this job' : '');
+      if (why) { this.set({ note: why }); return; }
+      const stop = await this.freshStop();
+      if (stop !== 'clear') { this.set({ note: STOP_WORDS[stop] }); return; }
+      if (this.held !== h || this.busy()) return;
+      this.held = null;
+      const ops = this.opsOf(plan, 0);
+      this.holdAt = plan.hold;
+      this.job = { ops, spindle: plan.live, plan };
+      this.halted = null;
+      this.set({ running: true, paused: false, raised: 0, held: null, preview: false, line: 0, spindle: plan.live, stopHit: false, resumeLine: 0, done: false, lostMid: false, toolChange: false, coasting: false, estopped: false, note: 'running' });
+      this.go(ops);
+    }
+
     // how long the router coasts after its off: 30 s; swarf-shopbot-coast, s, overrides it
     coastMs() { try { const v = +localStorage.getItem('swarf-shopbot-coast'); return (v > 0 && v < 120 ? v : 30) * 1000; } catch (e) { return 30000; } }
 
     stop() {
       if (this.state.paused) {
         if (this.raising) { this.halted = 'stop'; this.planner.stop(); }
+        if (this.job && this.job.rest && this.job.restStep < this.job.plan.steps.length) this.hold_(this.job.plan, this.job.restStep, (this.job.rest[0] || {}).line || 0, this.job.haltAt);
         this.job = null;
         this.set({ running: false, paused: false, raised: 0, spindle: false, note: 'stopped' });
         return;

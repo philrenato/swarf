@@ -855,7 +855,9 @@ body.swarf-run-open { filter: none !important; }
     }, true);
     el.fromLine = h('input', { type: 'number', min: '1', value: '1' });
     el.fromBtn = h('button', { text: 'continue from line', title: `Up to ${up()}, over, then cut from this line on`, onclick: () => askCut('from') });
-    el.fromRow = h('div', { class: 'sr-from' }, 'continue after a stop:', el.fromLine, el.fromBtn);
+    // a stop (or the floor e-stop pressed by mistake) resumes as a pause does, once nothing has moved
+    el.heldBtn = h('button', { class: 'go sr-held', text: 'resume where it stopped', title: 'Back to the exact spot it stopped, then cuts on', onclick: () => heldCard() });
+    el.fromRow = h('div', { class: 'sr-from' }, el.heldBtn, 'continue after a stop:', el.fromLine, el.fromBtn);
     el.prog.append(el.fromRow);
     el.plan = h('div', { class: 'sr-plan' });
     el.prog.append(el.plan);
@@ -906,7 +908,7 @@ body.swarf-run-open { filter: none !important; }
       h('p', { text: 'It slows for a few seconds before it stops turning. Resume starts the router and carries on from here.' }),
       h('div', { class: 'row' },
         h('button', { text: 'end the job', title: 'Stops here and keeps the line to continue from later', onclick: () => { S.userStopped = true; S.machine.stop(); } }),
-        el.raiseBtn = h('button', { class: 'sr-raise', text: 'raise the bit', title: 'Lifts the bit straight up out of the part, router off, to look at the cut or fit the dust skirt. Resume brings it back down first.', onclick: () => raiseBit() }),
+        el.raiseBtn = h('button', { class: 'sr-raise', text: 'raise the bit', title: 'Lifts the bit out of the part; resume brings it back down', onclick: () => raiseBit() }),
         el.resumeBtn = h('button', { class: 'go', text: 'start the router and resume', onclick: () => resumeNow() }))));
     el.veilWay = h('p', { class: 'sr-way' });
     el.veil.querySelector('.sr-veilcard p').after(el.veilWay);
@@ -1780,6 +1782,12 @@ body.swarf-run-open { filter: none !important; }
     el.connBtn.classList.toggle('next', !!(first && first.k === 'conn'));
     el.zxyBtn.classList.toggle('next', !!(first && first.k === 'xy') && !running);
     el.fromRow.style.display = S.stoppedAt ? '' : 'none';
+    // the held job lives with the stopped line: given up (another file, start over), it goes
+    if (!S.stoppedAt && st && st.held && !running && S.machine.dropHeld) S.machine.dropHeld();
+    const heldOK = !!(S.stoppedAt && st && st.held && st.connected && !running && !st.moving && !S.toolChange);
+    el.heldBtn.style.display = heldOK ? '' : 'none';
+    el.heldBtn.classList.toggle('next', heldOK);
+    el.heldBtn.textContent = heldOK ? `resume where it stopped (line ${st.held.line || S.stoppedAt})` : 'resume where it stopped';
     el.fromBtn.textContent = `continue from line ${el.fromLine.value}`;
     // go-to buttons always there, greyed until that zero is set;
     // a saved zero only counts once kept ("use the zero you set")
@@ -1846,7 +1854,7 @@ body.swarf-run-open { filter: none !important; }
       if (st.paused) return say(`${what}: paused, router off. Press resume to go on, or end the job.`, 'warn');
       return say(`${what}${where}. Stay at the machine. Any key pauses it while swarf is in front (router off, bit held); that is not an emergency stop. ${(window.SwarfSafetyWords || {}).emergency || 'In an emergency, step on the red e-stop on the floor.'}`);
     }
-    if (st && !st.connected && st.estopped) return say(`The e-stop stopped the machine${S.stoppedAt ? ` at line ${S.stoppedAt}` : ''}, and swarf let go of it. When everything has stopped and the machine is safe, press connect.`, 'bad');
+    if (st && !st.connected && st.estopped) return say(`The e-stop stopped the machine${S.stoppedAt ? ` at line ${S.stoppedAt}` : ''}, and swarf let go of it. When everything has stopped and the machine is safe, press connect${S.stoppedAt ? ': if nothing has moved, it can resume where it stopped' : ''}.`, 'bad');
     if (st && !st.connected && S.lostAt) return say(isGrbl() ? `The USB link dropped at line ${S.lostAt}. The MR-1 may finish the moves it already has, with the spindle on: press its e-stop. Plug in, press connect, home, then continue from line ${S.lostAt}.` : `The USB link dropped at line ${S.lostAt}. If the machine is still moving or the router still turns, press the floor e-stop. Plug in, press connect, then continue from line ${S.lostAt}.`, 'bad');
     if (st && !st.connected && isGrbl()) return say(`Not connected: ${st.note}. Plug the MR-1's USB cable into this computer and press connect.`, 'bad');
     if (st && !st.connected && isMR1()) return say('Not connected. Plug the MR-1 into this computer and press connect.', 'bad');
@@ -1883,6 +1891,7 @@ body.swarf-run-open { filter: none !important; }
       case 'cut':
         if (S.lostAt) return say(`The USB link dropped at line ${S.lostAt}. If the machine is still moving or the router still turns, press the floor e-stop. Plug in, press connect, then continue from line ${S.lostAt}.`, 'bad');
         if (S.stoppedAt && st && st.resumeLine === S.stoppedAt) return say(`${st.note[0].toUpperCase()}${st.note.slice(1)}. The router is off and the bit is up.`, 'warn');
+        if (S.stoppedAt && st && st.held) return say(`Stopped at line ${S.stoppedAt}. If nothing has moved, resume where it stopped carries on from the exact spot. Continue from line ${S.stoppedAt} starts that line again; cut starts over.`, 'warn');
         if (S.stoppedAt) return say(`Stopped at line ${S.stoppedAt}. To finish, press continue from line ${S.stoppedAt}; to start over, press cut.`, 'warn');
         return say('Ready. Press cut; a short checklist comes first.');
     }
@@ -2564,6 +2573,45 @@ body.swarf-run-open { filter: none !important; }
     el.sheet.classList.add('on');   // focus goes to not yet: a stray key never starts the machine
   }
 
+  // Resume a stopped job where it stopped (Phil 12-08: the floor e-stop pressed instead of pause meant
+  // starting over). The machine checked its own count and zero; the student says nothing else moved.
+  function heldCard() {
+    const m = S.machine, st = m && m.state;
+    if (!m || !st || !st.held || st.running) return;
+    if (S.fault) { faultCard(); return; }
+    const rp = resumePlan();
+    const sim = !m.resumePlan || st.kind === 'sim';
+    if (!rp && !sim) { tell(`Not resumed: ${st.note || 'the machine has no way back to where it stopped'}.`, 'warn'); refresh(); return; }
+    const items = ['the board has not moved under its screws or clamps', 'the same bit is in, not moved in the collet', 'nothing is caught on the bit, the clamps or the gantry',
+      ...(isDirect() ? ['the ShopBot was not switched off, and the red e-stop on the floor is released'] : [])];
+    const checks = items.map(() => h('input', { type: 'checkbox' }));
+    const bad = !!(rp && rp.problems.length);
+    const dry = S.heldKind === 'trace' || S.heldKind === 'air';
+    const go = h('button', { class: 'go', text: !dry && rp && rp.steps.some(x => x.router === true) ? 'start the router and resume' : 'resume', disabled: '' });
+    checks.forEach(c => c.addEventListener('change', () => { go.disabled = bad || !checks.every(x => x.checked); }));
+    go.onclick = async () => {
+      el.sheet.classList.remove('on');
+      // the zero comes back with it: the machine checked it is the one the job ran on
+      if (S.zeroReconnect) { const had = S.zeroHad || { xy: true, z: true }; S.zeroXY = S.zx = S.zy = !!had.xy; S.zeroZ = !!had.z; S.zeroReconnect = false; S.discAt = 0; S.discWhy = ''; saveZero(); }
+      keepAwake(true);
+      S.job = S.heldKind || 'from'; S.userStopped = false;
+      TL.real = TL.exp = TL.at = 0; TL.done = null; TL.ratio = 1;
+      if (rp) { const armed = window.SwarfRunPlan.arm(rp); S.runMoves = armed.moves; S.runPlan = armed; S.runIdx = 0; await m.resume(armed); }
+      else m.resume();
+      tlTick();
+      if (!m.state.running) tell(`Not resumed: ${String(m.state.note || '').replace(/^not (run|resumed): /i, '')}.`, 'warn');
+      refresh();
+    };
+    const way = rp ? wayWords(rp) : 'back to where it stopped';
+    el.card.innerHTML = '';
+    el.card.append(h('h2', { text: `Resume at line ${st.held.line || S.stoppedAt}, where it stopped?` }),
+      h('p', { text: 'The machine still knows where the bit is. Resume only if nothing else has moved since it stopped. Check each one:' }),
+      ...items.map((t, i) => h('label', {}, checks[i], h('span', { text: t }))),
+      h('p', { class: bad ? 'sr-way bad' : 'sr-way', text: bad ? `It can't resume: ${rp.problems[0]}.` : `On resume: ${way}.` }),
+      h('div', { class: 'row' }, h('button', { text: 'not yet', onclick: () => el.sheet.classList.remove('on') }), go));
+    el.sheet.classList.add('on');
+  }
+
   // A fault is latched: after the e-stop, a lost link mid-job
   // or a router whose state swarf could not know, nothing runs again until the student has looked
   // at the machine and said so. Jogs still work, to lift the bit clear.
@@ -3062,7 +3110,10 @@ body.swarf-run-open { filter: none !important; }
         }
         if (S.unsub) S.unsub();
         if (S.machine) { if (S.machine.stopPoll) S.machine.stopPoll(); else if (S.machine.timer) clearTimeout(S.machine.timer); }
+        // a job stopped by the e-stop comes back to resume only if the card kept its count and the zero
+        const heldWas = S.machine instanceof D && S.machine.held && S.stoppedAt ? S.machine.held : null;
         S.machine = d;
+        if (heldWas) d.adopt(heldWas);
         // the machine says when: about to move, the router about to start, finished once the bit has coasted
         d.onCue = name => { if (window.SwarfSound) SwarfSound.play(name); };
         S.unsub = d.on(onState);
@@ -3236,6 +3287,7 @@ body.swarf-run-open { filter: none !important; }
       } else if (S.job === 'cut' || S.job === 'from') {
         S.stoppedAt = st.resumeLine || S.lastLine || 0;
         if (S.stoppedAt) el.fromLine.value = String(S.stoppedAt);
+        if (st.held) S.heldKind = S.job;
       }
       S.job = null;
     }

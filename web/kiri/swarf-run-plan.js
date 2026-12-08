@@ -226,10 +226,12 @@
   // `now`: where the bit is when resume is pressed, when that is not where it stopped (raised
   // during the pause to look at the part or fit the dust skirt): the plan starts there, the router
   // comes on up there, and the bit goes back over and down to where it stopped before the job goes on.
-  function resumeFrom(plan, k, at, cfg, now) {
+  // `ctx`: a stopped job resumed on a new connection takes that connection's (the driver checked the
+  // zero and the card's count first)
+  function resumeFrom(plan, k, at, cfg, now, ctx) {
     const steps = [];
     const S = cfg.safeZ, up = Math.max(at.z, S);
-    const cur = now && Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) > 0.01 ? { x: now.x, y: now.y, z: now.z } : null;
+    let cur = now && Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) > 0.01 ? { x: now.x, y: now.y, z: now.z } : null;
     // the outputs as the file had them when it paused
     const outs = new Map();
     let router = false;
@@ -241,7 +243,11 @@
       if (plan.live && router) { steps.push({ router: true, line: 0 }); steps.push({ dwell: cfg.spinUp, line: 0 }); }
       for (const [n, v] of outs) if (v) steps.push({ out: n, on: true, line: 0 });
     };
-    if (cur) {
+    // paused on the way in, nothing on yet: the plan's own way in carries on from up here (the bit
+    // never comes down to where it stopped only to go straight back up)
+    const next = plan.steps.slice(k).find(x => x.move || x.router !== undefined || x.out);
+    const ownWay = cur && !restart && next && next.move && next.phase === 'entry' && next.move.z >= S - 1e-6;
+    if (cur && !ownWay) {
       // up first if it is lower than the way back needs, over if it moved, the router on up there,
       // down to the lift height, then slowly the last of the way
       const hi = Math.max(cur.z, up);
@@ -250,7 +256,7 @@
       on();
       if (hi > up + 1e-6) steps.push({ move: { x: at.x, y: at.y, z: up }, feed: cfg.move.z, line: ln, phase: 'entry', back: true });
       if (at.z < up - 1e-6) steps.push({ move: { x: at.x, y: at.y, z: at.z }, feed: Math.min(10, cfg.move.z), line: ln, phase: 'entry' });
-    } else {
+    } else if (!cur) {
       const lift = restart && at.z < up - 1e-6;
       if (lift) steps.push({ move: { x: at.x, y: at.y, z: up }, feed: cfg.rapid.z, line: ln, phase: 'entry' });
       on();
@@ -264,7 +270,7 @@
     const segs = [];
     let p = { ...start };
     for (const s of steps) if (s.move) { segs.push({ x0: p.x, y0: p.y, z0: p.z, ...s.move, rapid: s.phase !== 'program' || !!(s.work && s.work.rapid), feed: s.feed, line: s.line, phase: s.phase }); p = s.move; }
-    return seal({ kind: 'resume', name: plan.name, live: plan.live, rate: plan.rate, from: { ...start }, steps, hold: plan.hold, moves: segs, problems, ctx: plan.ctx, armed: false, resumes: plan.id, ...(cur ? { stoppedAt: { ...at } } : {}) });
+    return seal({ kind: 'resume', name: plan.name, live: plan.live, rate: plan.rate, from: { ...start }, steps, hold: plan.hold, moves: segs, problems, ctx: ctx || plan.ctx, armed: false, resumes: plan.id, ...(cur ? { stoppedAt: { ...at } } : {}) });
   }
 
   // the way in, in words, for the cards: "up to 25 mm, the router on, over to X 12, Y 40, down to Z -1.5"
@@ -282,7 +288,7 @@
       if (s.phase !== 'entry') break;
       const m = s.move;
       if (m.z > p.z + 1e-6 && Math.hypot(m.x - p.x, m.y - p.y) < 1e-6) out.push(`up to ${len(m.z)}`);
-      else if (m.z < p.z - 1e-6) out.push(`${s.back ? 'down' : 'slowly down'} to Z ${opt && opt.at ? opt.at(m.z) : m.z.toFixed(1)}`);
+      else if (m.z < p.z - 1e-6) out.push(`${s.back || s.feed > 10 ? 'down' : 'slowly down'} to Z ${opt && opt.at ? opt.at(m.z) : m.z.toFixed(1)}`);
       else out.push(`over to X ${at(m.x)}, Y ${at(m.y)}`);
       p = m;
     }
