@@ -752,6 +752,22 @@ export function createPopOps() {
         down: UC.newInput(LANG.cc_sdwn_s, { title: LANG.cc_sdwn_l, convert: toFloat, units }),
     };
 
+    // swarf: engrave (cl-engrave.js): faces picked on the part, V-carved by a V-bit or cleared by
+    // another; its bit and pocket fields are set when it is added (never pocket's own defaults)
+    createPopOp('engrave', {
+        spindle: 'camTextureSpindle',
+        rate: 'camTextureSpeed',
+        plunge: 'camTexturePlunge',
+        down: 'camTextureDown',
+    }).inputs = {
+        tool: UC.newSelect(LANG.cc_tool, {}, "tools"),
+        step: UC.newInput(LANG.cc_sovr_s, { title: LANG.cc_sovr_l, convert: toFloat, bound: UC.bound(0.01, 1.0) }),
+        spindle: UC.newInput(LANG.cc_spnd_s, { title: LANG.cc_spnd_l, convert: toInt, show: hasSpindle }),
+        rate: UC.newInput(LANG.cc_feed_s, { title: LANG.cc_feed_l, convert: toInt, units }),
+        plunge: UC.newInput(LANG.cc_plng_s, { title: LANG.cc_plng_l, convert: toInt, units }),
+        down: UC.newInput(LANG.cc_sdwn_s, { title: LANG.cc_sdwn_l, convert: toFloat, units }),
+    };
+
     // swarf: a V-carve (TEX's fill, or words carved from DRAW), the same feeds
     createPopOp('vcarve', {
         spindle: 'camTextureSpindle',

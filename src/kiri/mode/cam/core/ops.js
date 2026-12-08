@@ -4,6 +4,7 @@ import { CamOp } from './op.js';
 import { OpArea } from '../work/op-area.js';
 import { OpContour } from '../work/op-contour.js';
 import { OpDrill } from '../work/op-drill.js';
+import { OpEngrave } from '../work/op-engrave.js';
 import { OpGCode } from '../work/op-gcode.js';
 import { OpHelical } from '../work/op-helical.js';
 import { OpIndex } from '../work/op-index.js';
@@ -25,6 +26,7 @@ export const ops = {
     "area":      OpArea,
     "contour":   OpContour,
     "drill":     OpDrill,
+    "engrave":   OpEngrave,
     "flip":      CamOp,
     "gcode":     OpGCode,
     "helical":   OpHelical,

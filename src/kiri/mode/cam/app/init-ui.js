@@ -16,6 +16,7 @@ import { space as SPACE } from '../../../../moto/space.js';
 import { space } from '../../../../moto/space.js';
 import { Stack } from '../../../app/stack.js';
 import { surfaceOn, surfaceDone } from './cl-surface.js';
+import { initEngrave, pickFaces, pickDone, picked as engravePicked, isPicking as engravePicking, defaultVBit } from './cl-engrave.js';
 import { tabAdd, tabDone, tabClear, restoreTabs, rotateTabs, updateTabs, clearTabs, mirrorTabs } from './cl-tab.js';
 import { autoRefresh, autoForget, autoHold, autoHeld, tabSnap, tabUndo } from './cl-autotab.js';
 import { tabEditInit } from './cl-tabedit.js';
@@ -210,6 +211,22 @@ const opAddPocket = () => {
     let rec = env.popOp.pocket.new();
     rec.surfaces = { /* widget.id: [ faces... ] */ };
     opAdd(rec);
+};
+
+// swarf: engrave (cl-engrave.js): the library's V-bit if it has one, then straight into picking faces
+const opAddEngrave = () => {
+    traceDone();
+    surfaceDone();
+    pickDone();
+    const P = env.current.process;
+    let rec = env.popOp.engrave.new();
+    const v = defaultVBit();
+    rec.tool = v ? v.id : P.camPocketTool;
+    rec.surfaces = { /* widget.id: [ faces... ] */ };
+    Object.assign(rec, { step: P.camPocketOver || 0.4, direction: P.camMillDirection, expand: 0, smooth: P.camPocketSmooth || 0,
+        refine: P.camPocketRefine || 0, follow: P.camPocketFollow, contour: false, outline: false, ov_topz: 0, ov_botz: 0, tolerance: P.camTolerance });
+    opAdd(rec);
+    pickFaces(rec, () => setTimeout(paintStepLines, 0));
 };
 
 const opAddHelical = () => {
@@ -481,6 +498,7 @@ export function opRender() {
             label = 'engrave';
             title = ` title="cuts the lines drawn in draw, the bit centered on each"`;
         }
+        if (rec.type === 'engrave') title = ` title="cuts the picked faces: a V-bit carves them, others clear them"`;
         // swarf: a mark made in TEX, textured into its part's top (web/kiri/swarf-tex.js)
         if (rec.type === 'pierce') {
             const full = esc(rec.texlabel || 'pierce');
@@ -511,6 +529,7 @@ export function opRender() {
             rough:   ['tool','rate','down','step','inside','flats'],
             outline: ['tool','rate','down','step','inside','outside','leave','lastpass'],
             pocket:  ['tool','rate','down','step'],
+            engrave: ['tool','down','step','rate','plunge'],
             contour: ['tool','pattern','lineAngle','rate','step','inside'],
             lathe:   ['tool','rate','down','step'],
             trace:   ['tool','rate','down'],
@@ -997,6 +1016,9 @@ export function init() {
     // swarf: click a tab to pick it, drag it along the edge, Delete, its card (cl-tabedit.js)
     tabEditInit();
 
+    // swarf: the engrave step's face picking and its fill for the worker (cl-engrave.js)
+    initEngrave();
+
     api.event.on('tool.mesh.face-normal', normal => {
         env.poppedRec.degrees = (Math.atan2(normal.y, normal.z) * RAD2DEG).round(2);
         env.poppedRec.absolute = true;
@@ -1247,6 +1269,14 @@ export function init() {
             drill.title = 'pecks the round holes that match its bit, through the board';
             pocket.after(drill);
         }
+        // engrave: pick faces on the part, a bit runs on them (cl-engrave.js); made here, as the site keeps its own page
+        if (pocket && !word('engrave')) {
+            const eg = pocket.cloneNode(false);
+            eg.textContent = 'engrave';
+            eg.classList.remove('swarf-expert-only');
+            eg.title = 'pick faces on the part: a V-bit carves them, others clear them';
+            pocket.after(eg);
+        }
         // each step is a button for a keyboard and a screen reader (outline, the first
         // job's step, is not plain text): its tooltip is its description; Enter or Space adds it
         for (const k of list.children) {
@@ -1286,6 +1316,7 @@ export function init() {
             case "drill": return opAddDrill();
             case "trace": return opAddTrace();
             case "pocket": return opAddPocket();
+            case "engrave": return opAddEngrave();
             case "helical": return opAddHelical();
             case "area": return opAddArea();
             case "flip":
@@ -1546,6 +1577,11 @@ function stepLine(rec) {
         if (c) bits.push(c.n ? `${c.n} hole${c.n === 1 ? '' : 's'}${c.deep > 0 ? `, ${len(c.deep)} deep` : ''}` : 'no hole this bit fits');
     }
     if (rec.type === 'pocket') bits.push('down to the floor you pick');
+    if (rec.type === 'engrave') {
+        const p = engravePicked(rec), t = (api.conf.get().tools || []).find(t => t.id === rec.tool);
+        bits.push(p.faces ? `${p.faces} face${p.faces === 1 ? '' : 's'}${p.parts > 1 ? ` on ${p.parts} parts` : ''}` : 'no faces picked yet');
+        if (p.faces) bits.push(t && t.type === 'tapermill' ? 'V-carved' : 'cleared down to them');
+    }
     if (rec.type === 'contour') {
         const deg = rec.lineAngle != null ? +rec.lineAngle : String(rec.axis).toUpperCase() === 'Y' ? 90 : 0;
         // the way it runs in words where there are words for it: along X / Y, else the angle
@@ -1580,7 +1616,7 @@ function paintStepLines() {
     for (const el of document.querySelectorAll('#oplist .swarf-op-sum')) {
         const rec = ops[el.dataset.step], say = rec ? stepLine(rec) : '';
         if (el.textContent !== say) el.textContent = say;
-        const card = el.parentElement, was = card.querySelector('.swarf-op-route:not(.swarf-op-added)'), want = !!rec && pocketRoute(rec);
+        const card = el.parentElement, was = card.querySelector('.swarf-op-route:not(.swarf-op-added):not(.swarf-op-engrave)'), want = !!rec && pocketRoute(rec);
         // a step swarf put in itself says so (build.js: toolpaths pressed with no step)
         const note = card.querySelector('.swarf-op-added');
         if (rec && rec.swarfAdded && !note) {
@@ -1589,6 +1625,29 @@ function paintStepLines() {
             box.textContent = 'added by swarf: there was no step. For a flat part, outline is quicker.';
             el.after(box);
         } else if (!(rec && rec.swarfAdded) && note) note.remove();
+        // engrave: its faces are picked on the part (cl-engrave.js); the button says whether picking is on
+        const eg = card.querySelector('.swarf-op-engrave');
+        if (rec && rec.type === 'engrave') {
+            let box = eg;
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'swarf-op-route swarf-op-engrave';
+                const go = document.createElement('button');
+                go.type = 'button';
+                for (const ev of ['mousedown', 'click']) go.addEventListener(ev, e => e.stopPropagation());
+                go.addEventListener('click', () => {
+                    const cur = (env.current?.process?.ops || [])[el.dataset.step];
+                    if (cur && cur.type === 'engrave') pickFaces(cur, () => setTimeout(paintStepLines, 0));
+                });
+                box.appendChild(go);
+                el.after(box);
+            }
+            const go = box.querySelector('button'), on = engravePicking(rec), n = engravePicked(rec).faces;
+            const say = on ? 'done picking' : n ? 'change faces' : 'pick faces';
+            if (go.textContent !== say) go.textContent = say;
+            go.title = on ? 'stop picking faces (Esc)' : 'click faces on the part to engrave them; click one again to drop it';
+            go.classList.toggle('editing', on);
+        } else if (eg) eg.remove();
         if (want && !was) {
             const box = document.createElement('div');
             box.className = 'swarf-op-route';

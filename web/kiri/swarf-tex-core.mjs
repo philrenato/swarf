@@ -3460,6 +3460,8 @@ export function drawnIntact(mark) {
 // The mark's outline, part frame
 function vcarveLoops(mark, o) {
   const A = mark.xf || IDENTITY;
+  // an outline given as loops (CAM's engrave step: the faces a student picked on the part)
+  if (Array.isArray(mark.loops) && mark.loops.length) return mark.loops.filter((L) => L.length >= 3).map((L) => L.map((q) => xfApply(A, q[0], q[1])));
   if (drawnIntact(mark)) return mark.drawn.loops.map((L) => L.map((q) => xfApply(A, q[0], q[1])));
   const region = regionSpec(mark.region);
   if (!region || region.type !== 'paint') return [];
