@@ -48,6 +48,8 @@
   }
   // A target `to` kept inside [lo, hi] for a move starting at `from`: a start already outside may
   // come back in but never goes further out, and the clamp never turns a move around.
+  // a raise during a pause: an inch and a half up, never above 2.5 in over the work zero
+  const RAISE = 38.1, RAISE_TOP = 63.5;
   function keep([lo, hi], from, to) { return Math.min(Math.max(hi, from), Math.max(Math.min(lo, from), to)); }
 
   // ---------------------------------------------------------------- sim
@@ -129,14 +131,16 @@
       const step = (t) => {
         const dt = Math.min(0.1, (t - last) / 1000);
         last = t;
-        if (this.state.paused) { this.raf = requestAnimationFrame(step); return; }
+        if (this.state.paused && !(this.queue[0] && this.queue[0].park)) { this.raf = requestAnimationFrame(step); return; }
         let budget = dt * (this.timeScale || 1);
         const pos = { ...this.state.pos };
         let line = this.state.line;
         while (budget > 0 && this.queue.length) {
           const q = this.queue[0];
+          // paused: only a raise (or its way back) moves, and the job waits behind it
+          if (this.state.paused && !q.park) break;
           const d = Math.hypot(q.x - pos.x, q.y - pos.y, q.z - pos.z);
-          const ov = this.state.running ? (this.state.override || 100) / 100 : 1;   // the feed override scales the program, never a jog
+          const ov = this.state.running && !q.park ? (this.state.override || 100) / 100 : 1;   // the feed override scales the program, never a jog
           const can = q.speed * ov * budget;
           if (can >= d) {
             pos.x = q.x; pos.y = q.y; pos.z = q.z;
@@ -280,9 +284,33 @@
     pause() { if (this.state.running) this.set({ paused: true, note: 'paused' }); }
     // the simulator keeps its queue through a pause: nothing to plan again
     resumePlan() { return null; }
-    resume() { if (this.state.paused) this.set({ paused: false, note: 'running' }); }
+    // the ShopBot's raise, simulated: up while paused, and resume comes back down to where it stopped first
+    raise(mm = RAISE) {
+      if (!this.state.paused || this.parkAt || this.state.raised || !this.queue.length) return Promise.resolve(false);
+      const at = { ...this.state.pos }, top = Math.min(at.z + mm, Math.max(RAISE_TOP, at.z));
+      if (!(top > at.z + 0.5)) { this.set({ note: 'not raised: the bit is already as high as a raise goes' }); return Promise.resolve(false); }
+      this.parkAt = at;
+      this.queue.unshift({ x: at.x, y: at.y, z: top, speed: this.jogSpeed.z, line: this.state.line, park: true });
+      this.set({ raising: true, note: 'raising the bit' });
+      if (!this.raf) this.tick(performance.now());
+      return new Promise(res => {
+        let fired = false;
+        const un = this.on(st => {
+          if (fired || (this.queue[0] && this.queue[0].park)) return;
+          fired = true;
+          setTimeout(() => { un(); if (this.parkAt) this.set({ raising: false, raised: st.pos.z - at.z, note: 'paused, the bit raised' }); res(!!this.parkAt); }, 0);
+        });
+      });
+    }
+    resume() {
+      if (!this.state.paused || this.state.raising) return;
+      if (this.parkAt) { const a = this.parkAt; this.parkAt = null; this.queue.unshift({ x: a.x, y: a.y, z: a.z, speed: 25.4, line: this.state.line, park: true }); }
+      this.set({ paused: false, raised: 0, note: 'running' });
+    }
     stop() {
       if (this.homing) this.homeAbort = true;
+      this.parkAt = null;
+      if (this.state.raised || this.state.raising) this.set({ raised: 0, raising: false });
       this.queue = [];
       this.stopped = true;
       this.set({ paused: false, running: false, spindle: false, moving: false, note: 'stopped' });
@@ -290,5 +318,5 @@
     answer() { this.set({ dialog: null }); }
   }
 
-  root.SwarfRunMachine = { Base, SimMachine, LIMITS, keep };
+  root.SwarfRunMachine = { Base, SimMachine, LIMITS, keep, RAISE, RAISE_TOP };
 })(window);

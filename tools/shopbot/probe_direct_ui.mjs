@@ -336,6 +336,21 @@ try {
     await new Promise(r => setTimeout(r, 200));
     const still = await page.evaluate(() => window.__swarfRun.state.machine.state.paused);
     check(pv.veil && pv.paused && pv.outs === 0 && still, `any key pauses: veil ${pv.veil}, router bit ${pv.outs}, Enter leaves it paused ${still}`);
+    // 12-08 (Phil): raise the bit while paused (look at the part, fit the dust skirt); resume brings it back down
+    {
+      const z0 = await page.evaluate(() => window.__swarfRun.state.machine.state.pos.z);
+      const rb = await page.evaluate(() => { const b = document.querySelector('#swarf-run .sr-veil .sr-raise'); return b && b.offsetParent ? b.textContent : null; });
+      check(rb && /^raise the bit/.test(rb), `the pause card offers a raise: "${rb}"`);
+      await page.evaluate(() => document.querySelector('#swarf-run .sr-veil .sr-raise').click());
+      await page.waitForFunction(() => window.__swarfRun.state.machine.state.raised > 0, { timeout: 15000 }).catch(() => {});
+      await new Promise(r => setTimeout(r, 300));
+      const rv = await page.evaluate(() => ({ st: { ...window.__swarfRun.state.machine.state.pos }, raised: window.__swarfRun.state.machine.state.raised, outs: window.__stub.state.outs & 1, paused: window.__swarfRun.state.machine.state.paused,
+        way: (document.querySelector('#swarf-run .sr-veil .sr-way') || {}).textContent || '', p: document.querySelector('#swarf-run .sr-veilcard p').textContent, btn: document.querySelector('#swarf-run .sr-veil .sr-raise').textContent, dis: document.querySelector('#swarf-run .sr-veil .sr-raise').disabled }));
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/veil-raised.png` });
+      check(rv.paused && rv.outs === 0 && Math.abs(rv.st.z - z0 - 38.1) < 0.1, `raised: Z ${z0.toFixed(2)} → ${rv.st.z.toFixed(2)}, router bit ${rv.outs}, still paused`);
+      check(/^raised /.test(rv.btn) && rv.dis && /raised/.test(rv.p) && /back down/.test(rv.p), `the card says it is raised: "${rv.btn}" / "${rv.p.slice(0, 90)}"`);
+      check(/^On resume: (the router on, )?down to Z .*slowly down to Z/.test(rv.way), `the way back follows the raise: "${rv.way}"`);
+    }
     await page.evaluate(() => [...document.querySelectorAll('#swarf-run .sr-veil button')].find(b => /resume/.test(b.textContent) && b.offsetParent).click());
     await page.waitForFunction(() => !window.__swarfRun.state.machine.state.paused, { timeout: 5000 }).catch(async () => { console.log('not resumed:', await page.evaluate(() => window.__swarfRun.state.machine.state.note)); });
     await new Promise(r => setTimeout(r, 300));

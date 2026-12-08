@@ -1069,11 +1069,39 @@
     // on up there, the file's outputs as they were, slowly back down, then the rest of the job.
     // The page shows it and arms it like any other; never the router with the bit in the cut.
     resumePlan() {
-      if (!this.state.paused || !this.job || !this.job.rest) return null;
-      return root.SwarfRunPlan.resumeFrom(this.job.plan, this.job.restStep, this.job.haltAt, this.planCfg());
+      if (!this.state.paused || !this.job || !this.job.rest || this.raising) return null;
+      return root.SwarfRunPlan.resumeFrom(this.job.plan, this.job.restStep, this.job.haltAt, this.planCfg(), this.state.pos);
+    }
+
+    // While paused, the bit straight up out of the part (an inch and a half), to look at the cut or
+    // fit the dust skirt. Router off, as the pause left it. Never above 2.5 in over the work zero, the
+    // height a tool change already goes to, so Z never runs into the top of its travel and loses
+    // steps. Resume's plan then starts up here and comes back down to where it stopped.
+    raise(mm = M.RAISE) {
+      if (!this.state.paused || !this.job || !this.job.rest) return Promise.resolve(false);
+      if (this.raising || this.state.raised || !this.card || this.card.streaming || this.stacking) return Promise.resolve(false);
+      if (this.state.routerUnknown) { this.set({ note: UNKNOWN }); return Promise.resolve(false); }
+      const at = this.state.pos;
+      const top = Math.min(at.z + mm, Math.max(M.RAISE_TOP, at.z));
+      if (!(top > at.z + 0.5)) { this.set({ note: 'not raised: the bit is already as high as a raise goes' }); return Promise.resolve(false); }
+      const op = Object.assign(this.machine({ ...at, z: top }), { feed: this.cfg.jog.z, line: 0 });
+      this.raising = true;
+      this.set({ raising: true, note: 'raising the bit' });
+      return this.stack([op]).then(() => {
+        if (this.job && this.state.paused) this.set({ raised: Math.max(0, this.state.pos.z - this.job.haltAt.z), note: 'paused, the bit raised' });
+        return true;
+      }, e => {
+        this.set({ note: e.halted ? 'not raised: stopped' : e.message });
+        return false;
+      }).finally(() => {
+        this.raising = false;
+        this.set({ raising: false });
+        // the e-stop pressed while it rose ends the job, as it would have mid-cut
+        if (this.remoteStop) { this.halted = null; this.stop(); this.estopped(); }
+      });
     }
     async resume(plan) {
-      if (!this.state.paused || !this.job || !this.job.rest) return;
+      if (!this.state.paused || !this.job || !this.job.rest || this.raising) return;
       if (this.state.routerUnknown) { this.set({ note: 'not resumed: the router\'s state is unknown. Press the red e-stop on the floor, then end the job' }); return; }
       const why = this.refuse(plan) || (plan.resumes !== this.job.plan.id ? 'not resumed: that plan does not continue this job' : '');
       if (why) { this.set({ note: why }); return; }
@@ -1085,7 +1113,7 @@
       const ops = this.opsOf(plan, 0);
       this.job = { ops, spindle: plan.live, plan };
       this.holdAt = plan.hold;
-      this.set({ paused: false, spindle: plan.live, note: 'running' });
+      this.set({ paused: false, raised: 0, spindle: plan.live, note: 'running' });
       this.go(ops);
     }
 
@@ -1094,8 +1122,9 @@
 
     stop() {
       if (this.state.paused) {
+        if (this.raising) { this.halted = 'stop'; this.planner.stop(); }
         this.job = null;
-        this.set({ running: false, paused: false, spindle: false, note: 'stopped' });
+        this.set({ running: false, paused: false, raised: 0, spindle: false, note: 'stopped' });
         return;
       }
       if (this.homing) this.homeAbort = true;

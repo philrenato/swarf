@@ -38,14 +38,21 @@ export async function cam_slice(settings, widget, onupdate, ondone) {
     // get tab widgets for this specific widget
     let tabW = widget.group.filter(w => w != widget && w.track.tabOwner === widget.id);
 
-    // merge overlapping tabs
+    // merge overlapping tabs. A tab placed twice on the same spot (a double click) is dropped, not
+    // merged: two copies of the same box sliced as one cancel out to nothing, and the part lost its tab
+    // (and every toolpath in the file failed with it)
+    const same = (b1, b2) => b1.min.distanceTo(b2.min) < 0.01 && b1.max.distanceTo(b2.max) < 0.01;
     for (let i=0; i<tabW.length; i++) {
+        if (tabW[i].del) continue;
         for (let j=i+1; j<tabW.length; j++) {
             let t1 = tabW[i];
             let t2 = tabW[j];
+            if (t2.del) continue;
             let b1 = t1.mesh.getBoundingBox();
             let b2 = t2.mesh.getBoundingBox();
-            if (b1.intersectsBox(b2)) {
+            if (same(b1, b2)) {
+                t2.del = true;
+            } else if (b1.intersectsBox(b2)) {
                 let a = t1.getVertices().array;
                 let b = t2.getVertices().array;
                 let arr = new Float32Array(a.length + b.length);
@@ -281,6 +288,9 @@ export async function cam_slice(settings, widget, onupdate, ondone) {
                 shadow = data.polys;
             }
         }});
+        // a tab that slices to nothing (moved off its part, or too thin to cut through) holds nothing:
+        // it is left out, and the rest of the file still gets its toolpaths
+        if (!shadow || !shadow.length) return null;
         return {
             top: zt,
             poly: shadow[0],
@@ -329,13 +339,16 @@ export async function cam_slice(settings, widget, onupdate, ondone) {
         maxToolDiam = Math.max(maxToolDiam, toolDiam);
     }
 
+    let tabLost = false;
     async function setAxisIndex(degrees = 0, absolute = true) {
         state.axisIndex = axisIndex = absolute ? degrees : (axisIndex || 0) + degrees;
         state.axisRotation = axisRotation = (Math.PI / 180) * axisIndex;
         widget.setAxisIndex(isIndexed ? -axisIndex : 0);
         state.tabs = tabs = [];
         for (let tab of tabW) {
-            tabs.push(await updateTab(tab));
+            const t = await updateTab(tab);
+            if (t) tabs.push(t);
+            else if (!tabLost) { tabLost = true; alert('a tab on this part could not be made and was left out: check its tabs before cutting'); }
         }
         return isIndexed ? -axisIndex : 0;
     }

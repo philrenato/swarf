@@ -210,6 +210,9 @@ function tabAddAt(iw) {
             showTab.pos.y + ip.z + (env.isIndexed ? 0 : iw.track.tzoff) :
             showTab.dim.z / 2,
     }
+    // a second click on the same spot adds nothing: two tabs in one place sliced to nothing, and every
+    // toolpath in the file failed (a student clicked one spot six times)
+    if (wt.some(r => r.pos && Math.hypot(r.pos.x - pos.x, r.pos.y - pos.y, r.pos.z - pos.z) < 0.5)) return;
     let id = Date.now();
     let { dim, rot } = showTab;
     let rec = { pos, dim, rot, id };

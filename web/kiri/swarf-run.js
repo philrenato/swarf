@@ -330,7 +330,9 @@ body.swarf-run-open { filter: none !important; }
 .sr-veilcard { width: min(520px, 92vw); background: #13100f; border: 1px solid var(--swarf-amber, #c08a3a); border-left: 3px solid var(--swarf-amber, #c08a3a); padding: 20px 22px; }
 .sr-veilcard h2 { margin: 0 0 8px; font-size: 24px; color: #fff; }
 .sr-veilcard p { margin: 0 0 16px; line-height: 1.5; color: var(--swarf-text, #d8d2c6); }
-.sr-veilcard .row { display: flex; gap: 10px; justify-content: flex-end; }
+.sr-veilcard .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.sr-veilcard .sr-raise { margin-right: auto; order: -1; }
+.sr-veilcard button:disabled { opacity: .55; }
 .sr-veilcard button { padding: 12px 18px; border-radius: 3px; background: #3a3532; border: 1px solid #5e5550; color: #fff; font-size: 14px; text-transform: none; letter-spacing: 0.02em; }
 .sr-veilcard .go { background: var(--swarf-accent, #d02020); border-color: var(--swarf-accent-hi, #ff3a2a); }
 .sr-other { display: inline-block; margin: 6px 12px 0; font-size: 12px; color: var(--swarf-text-2, #8a857c); text-decoration: underline; }
@@ -904,6 +906,7 @@ body.swarf-run-open { filter: none !important; }
       h('p', { text: 'It slows for a few seconds before it stops turning. Resume starts the router and carries on from here.' }),
       h('div', { class: 'row' },
         h('button', { text: 'end the job', title: 'Stops here and keeps the line to continue from later', onclick: () => { S.userStopped = true; S.machine.stop(); } }),
+        el.raiseBtn = h('button', { class: 'sr-raise', text: 'raise the bit', title: 'Lifts the bit straight up out of the part, router off, to look at the cut or fit the dust skirt. Resume brings it back down first.', onclick: () => raiseBit() }),
         el.resumeBtn = h('button', { class: 'go', text: 'start the router and resume', onclick: () => resumeNow() }))));
     el.veilWay = h('p', { class: 'sr-way' });
     el.veil.querySelector('.sr-veilcard p').after(el.veilWay);
@@ -2792,6 +2795,12 @@ body.swarf-run-open { filter: none !important; }
   // Resume runs a plan of its own: the veil shows its way back in, and pressing
   // resume arms that plan, and only it. The simulator keeps its own queue (no plan).
   function resumePlan() { return S.machine && S.machine.resumePlan ? S.machine.resumePlan() : null; }
+  // paused: the bit straight up an inch and a half (the driver's raise), resume comes back down to it
+  function raiseBit() {
+    const m = S.machine;
+    if (!m || !m.raise || !m.state.paused || m.state.raising || m.state.raised) return;
+    m.raise().then(ok => { if (!ok && m.state.note) tell(`${m.state.note[0].toUpperCase()}${m.state.note.slice(1)}.`, 'warn'); });
+  }
   function resumeNow() {
     const plan = resumePlan();
     if (!plan) { S.machine.resume(); return; }
@@ -3116,8 +3125,12 @@ body.swarf-run-open { filter: none !important; }
     el.ask.classList.toggle('on', !!st.dialog);
     const veiled = !!(st.running && st.paused);
     if (veiled && !el.veil.classList.contains('on') && document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    if (veiled && !el.veil.classList.contains('on') && el.veilWay) {
-      const rp = resumePlan(), way = rp && window.SwarfRunPlan ? wayWords(rp) : '';
+    // the way back is worked out when the card shows, and again once a raise has moved the bit
+    const veilKey = veiled ? `${st.raising ? 1 : 0}|${(st.raised || 0).toFixed(2)}` : '';
+    const rekey = veiled && el.veil.classList.contains('on') && el.veilKey !== veilKey;
+    el.veilKey = veilKey;
+    if (veiled && (!el.veil.classList.contains('on') || rekey) && el.veilWay) {
+      const rp = st.raising ? null : resumePlan(), way = rp && window.SwarfRunPlan ? wayWords(rp) : '';
       el.veilWay.textContent = rp && rp.problems.length ? `It can't resume: ${rp.problems[0]}.` : way ? `On resume: ${way}.` : '';
       el.veilWay.classList.toggle('bad', !!(rp && rp.problems.length));
       if (el.resumeBtn) {
@@ -3149,6 +3162,16 @@ body.swarf-run-open { filter: none !important; }
         : 'It slows for a few seconds before it stops turning. Resume starts the router and carries on from here.';
       if (el.resumeBtn) el.resumeBtn.style.visibility = isGrbl() && spin === 'starting' ? 'hidden' : '';
       if (el.resumeBtn && isGrbl() && !dry) el.resumeBtn.textContent = spin === 'off' ? 'start the spindle and resume' : 'resume';
+      // the raise: the ShopBot and the simulator (the MR-1's hold can't move the bit)
+      if (el.raiseBtn) {
+        const can = !!(S.machine && S.machine.raise) && !isGrbl();
+        el.raiseBtn.style.display = can ? '' : 'none';
+        el.raiseBtn.disabled = !!(st.raising || st.raised);
+        el.raiseBtn.textContent = st.raising ? 'raising the bit…' : st.raised ? `raised ${prose(st.raised, 0)}` : `raise the bit ${prose(window.SwarfRunMachine ? SwarfRunMachine.RAISE : 38.1, 0)}`;
+        if (st.raising && el.resumeBtn) el.resumeBtn.disabled = true;
+        if (st.raised && p) p.textContent = `The bit is raised ${prose(st.raised, 0)}, ${dry ? '' : `${spindleWord()} off, `}so you can look at the cut or fit the dust skirt. Resume ${dry ? '' : `starts the ${spindleWord()} up there, `}brings the bit back down to where it stopped, then carries on.`;
+        if (st.raising && h2) h2.textContent = 'Raising the bit. Keep clear.';
+      }
     }
     if (el.faultBar) {
       el.faultBar.style.display = S.fault ? '' : 'none';
