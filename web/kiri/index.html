@@ -83,6 +83,14 @@
     <script>
     (async () => {
         if (!('serviceWorker' in navigator)) return;
+        // the fresh load below comes to a marked address (swarf-coi=1, 2: which try it is): read the mark, then
+        // take it off before anything reads the URL
+        let tries = 0;
+        try {
+            const q = new URLSearchParams(location.search);
+            if (q.has('swarf-coi')) { tries = +q.get('swarf-coi') || 1; q.delete('swarf-coi'); const qs = q.toString(); history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : '') + location.hash); }
+        } catch (e) { }
+        window.__swarfCoiTries = tries;   // sync.js: a load still to come keeps the curtain up
         // the #hash a fresh load below left off (the same address with it would only scroll)
         try {
             const h = sessionStorage.getItem('swarf-coi-hash');
@@ -90,25 +98,29 @@
             if (h && !location.hash) history.replaceState(history.state, '', location.pathname + location.search + h);
         } catch (e) { }
         const need = window.crossOriginIsolated === false;
-        // shared memory here: the last fresh load worked, so the next one may go at once
-        if (!need) { try { sessionStorage.removeItem('swarf-coi-reload'); } catch (e) { } }
         const r = await navigator.serviceWorker.register('swarf-sw.js');
-        if (!need) return;
-        // a first visit, or a hard reload (⌘⇧R), which loads past the worker and may find it
-        // not yet active: wait for it, then load once more through it. A fresh load, not reload():
-        // Chrome carries a hard reload's bypass into reload(). Not twice in 10 s without shared
-        // memory between, so a browser that can never share it isn't looped.
+        // shared memory here: once this page has loaded, the worker may fill its offline copy (swarf-sw.js)
+        if (!need) {
+            const fill = () => setTimeout(() => navigator.serviceWorker.ready.then(g => g.active && g.active.postMessage('precache')).catch(() => { }), 2000);
+            if (document.readyState === 'complete') fill(); else addEventListener('load', fill, { once: true });
+            return;
+        }
+        // no shared memory: a first visit, or a hard reload (⌘⇧R, ⌥⌘R in Safari), which loads past the worker
+        // and may find it not yet active: wait for it, then load once more through it. A fresh load, not
+        // reload(), and to an address of its own: Chrome carries a hard reload's bypass into reload() and into
+        // a load of the very same address, and the window kept no shared memory, so no simulate (12-08, a
+        // student; 1 hard reload in 2 on live 165). Two tries at most, counted in the address, so a browser
+        // that can never share memory isn't looped. (A 10 s mark in sessionStorage did this before: a hard
+        // reload could bring back a mark already cleared, and the fix was skipped.)
+        if (tries >= 2) return;
         // ready() can answer while the worker is still activating; a load sent then sometimes never
         // brought the app (1 in 15 first visits, 091): wait until it is activated, as 088 did
         const a = r.active || (await navigator.serviceWorker.ready).active;
-        if (a && a.state !== 'activated') await new Promise(res => { a.addEventListener('statechange', () => { if (a.state === 'activated') res(); }); setTimeout(res, 8000); });
-        try {
-            const t = +sessionStorage.getItem('swarf-coi-reload') || 0;
-            if (Date.now() - t < 10000) return;
-            sessionStorage.setItem('swarf-coi-reload', String(Date.now()));
-            if (location.hash) sessionStorage.setItem('swarf-coi-hash', location.hash);
-        } catch (e) { if (navigator.serviceWorker.controller) return; }
-        location.replace(location.pathname + location.search);
+        if (a && a.state !== 'activated') await new Promise(res => { a.addEventListener('statechange', () => { if (a.state === 'activated') res(); }); setTimeout(res, 15000); });
+        try { if (location.hash) sessionStorage.setItem('swarf-coi-hash', location.hash); } catch (e) { }
+        const q = new URLSearchParams(location.search);
+        q.set('swarf-coi', String(tries + 1));
+        location.replace(location.pathname + '?' + q.toString());
     })();
     </script>
     <link href="manifest.json" rel="manifest">

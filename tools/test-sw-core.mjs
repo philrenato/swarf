@@ -107,13 +107,22 @@ assert.equal(o.response, moved); assert.equal(o.store, false);
 // the default wait is about four seconds
 assert.equal(W.TIMEOUT_MS, 4000);
 
-// the worker: install fails when any file fails (nothing swallowed), the old caches go only once the
+// the worker: a fill keeps what arrived and fetches only what is missing, the old caches go only once the
 // new one is whole, and precached files are not rewritten at run time (only put back when missing)
 const sw = readFileSync(new URL('../web/kiri/swarf-sw.js', import.meta.url), 'utf8');
 assert.ok(sw.includes("importScripts('swarf-sw-core.js')"));
 assert.ok(sw.includes('[/*__SWARF_PRECACHE__*/]'), 'the deploy writes the file list here');
-assert.ok(!/\.catch\(\s*\(\)\s*=>\s*\{\s*\}\s*\)/.test(sw.slice(sw.indexOf('async function precache'), sw.indexOf('async function complete'))), 'precache swallows no failure');
-assert.ok(/throw new Error\(`precache/.test(sw) && /throw err;/.test(sw));
-assert.ok(/if \(await complete\(CACHE_NAME\)\)/.test(sw), 'old caches are deleted only after the new one is complete');
+const pre = sw.slice(sw.indexOf('async function precache'), sw.indexOf('async function complete'));
+assert.ok(/if \(failed && !\(await complete\(CACHE_NAME\)\)\) throw failed;/.test(pre), 'a fill that leaves the copy short fails (and is asked again)');
+assert.ok(!/caches\.delete/.test(pre), 'a failed fill keeps what arrived (the page stores into the same copy)');
+assert.ok(/filter\(\(url\) => !have\.has/.test(pre), 'only the files the copy lacks are fetched');
+assert.ok(/if \(!\(await complete\(CACHE_NAME\)\)\) return;\s*const keys = await caches\.keys\(\)/.test(sw), 'old caches are deleted only after the new one is complete');
+// the worker takes over at once (shared memory on a first visit never waits on the offline copy, 12-08),
+// and fills that copy when a page asks
+assert.ok(/addEventListener\('install', \(\) => \{ self\.skipWaiting\(\); \}\)/.test(sw), 'install waits on nothing');
+assert.ok(!/waitUntil\(precache/.test(sw), 'no event waits on the offline copy before the worker takes over');
+assert.ok(/e\.data !== 'precache'/.test(sw) && /e\.waitUntil\(filling\)/.test(sw), 'the copy is filled at a page\'s ask');
+const page = readFileSync(new URL('../web/kiri/index.html', import.meta.url), 'utf8');
+assert.ok(page.includes("postMessage('precache')"), 'the page asks once it has shared memory');
 assert.ok(/if \(precached && await c\.match\(key\)\) return;/.test(sw), 'a precached file is only put back when missing');
 console.log('sw-core: ok');

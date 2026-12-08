@@ -9,9 +9,10 @@
  *    Pages, a lab's `python3 -m http.server`) that can't set real HTTP
  *    headers. Without this, Contour and other minion-backed CAM ops fall
  *    back to a slower non-SAB path.
- * 2. An offline fallback: once installed, swarf's own UI layer and the CAM
- *    engine keep working with no network at all. The install takes every
- *    file the page and engine load (PRECACHE, written by the deploy) or none.
+ * 2. An offline fallback: once filled, swarf's own UI layer and the CAM
+ *    engine keep working with no network at all. The worker takes over at
+ *    once, then fills its copy with every file the page and engine load
+ *    (PRECACHE, written by the deploy) or none, when a page asks.
  *
  * CACHE_STAMP is rewritten by tools/deploy.sh on every deploy, so each
  * deploy installs as a new worker with its own cache; the previous cache is
@@ -25,8 +26,8 @@ importScripts('swarf-sw-core.js');
 const { cacheKey, storable, noStore, networkFirst } = self.SwarfSW;
 
 // every file the page and the CAM engine load, written in by tools/deploy.sh
-// (tools/precache-list.mjs builds it from the deployed site). The install fetches all of
-// them and fails if any one fails, so a half-filled cache never replaces a whole one.
+// (tools/precache-list.mjs builds it from the deployed site), fetched after the worker has taken over,
+// at a page's ask; an older copy is dropped only once this one holds them all.
 // Unstamped (a dev server) the list is empty and files are kept as they are first used.
 const PRECACHE = [/*__SWARF_PRECACHE__*/];
 
@@ -41,23 +42,28 @@ function withCOI(resp) {
     return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
 }
 
+// the files the offline copy lacks, six at a time, three tries each. What arrives stays: a file that
+// fails is fetched at the next page's ask, and the older copy is dropped only once this one is whole
+// (dropOld). Deleting the lot on one failure, while the page was also storing what it used, emptied it.
 async function precache() {
     const cache = await caches.open(CACHE_NAME);
-    try {
-        await Promise.all(PRECACHE.map(async (u) => {
-            const url = new URL(u, SCOPE).href;
-            const r = await fetch(url, { cache: 'reload' });
-            const nav = cacheKey(url) === cacheKey(SCOPE) || /\.html$/.test(new URL(url).pathname);
-            if (!storable(r, { url, destination: '', navigate: nav })) {
-                throw new Error(`precache ${u}: ${r.status} ${r.headers.get('content-type') || ''}${r.redirected ? ' redirected' : ''}`);
-            }
-            await cache.put(cacheKey(url), withCOI(r));
-        }));
-    } catch (err) {
-        // the previous cache stays the offline copy; this worker is not installed
-        await caches.delete(CACHE_NAME);
-        throw err;
-    }
+    const have = new Set((await cache.keys()).map((r) => r.url));
+    const todo = PRECACHE.map((u) => new URL(u, SCOPE).href).filter((url) => !have.has(cacheKey(url)));
+    let failed = null;
+    const one = async (url) => {
+        const nav = cacheKey(url) === cacheKey(SCOPE) || /\.html$/.test(new URL(url).pathname);
+        for (let t = 0; t < 3; t++) {
+            try {
+                const r = await fetch(url, { cache: 'reload' });
+                if (storable(r, { url, destination: '', navigate: nav })) { await cache.put(cacheKey(url), withCOI(r)); return; }
+                failed = new Error(`precache ${url}: ${r.status} ${r.headers.get('content-type') || ''}${r.redirected ? ' redirected' : ''}`);
+            } catch (err) { failed = err; }
+            await new Promise((res) => setTimeout(res, 500 * (t + 1)));
+        }
+    };
+    const lanes = Array.from({ length: 6 }, async () => { while (todo.length) await one(todo.shift()); });
+    await Promise.all(lanes);
+    if (failed && !(await complete(CACHE_NAME))) throw failed;
 }
 
 async function complete(name) {
@@ -68,19 +74,31 @@ async function complete(name) {
     return true;
 }
 
-self.addEventListener('install', (e) => {
-    e.waitUntil(precache().then(() => self.skipWaiting()));
-});
+// The worker takes over at once: it is what gives the page shared memory (simulate), and a first visit
+// must not wait for the whole offline copy. That install used to fetch every file first: on slow school
+// wifi it outran the page's wait and the page loaded without shared memory, and one file failing threw
+// the worker away, so a fresh browser (Windows Chrome, Safari) had no simulate (12-08). The offline copy
+// is now filled after, when a page with shared memory asks (index.html posts 'precache').
+self.addEventListener('install', () => { self.skipWaiting(); });
+
+// older caches go only once this one holds every file
+async function dropOld() {
+    if (!(await complete(CACHE_NAME))) return;
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k.startsWith('swarf-shell-') && k !== CACHE_NAME).map((k) => caches.delete(k)));
+}
 
 self.addEventListener('activate', (e) => {
-    e.waitUntil((async () => {
-        // older caches go only once this one holds every file
-        if (await complete(CACHE_NAME)) {
-            const keys = await caches.keys();
-            await Promise.all(keys.filter((k) => k.startsWith('swarf-shell-') && k !== CACHE_NAME).map((k) => caches.delete(k)));
-        }
-        await self.clients.claim();
-    })());
+    e.waitUntil((async () => { await dropOld(); await self.clients.claim(); })());
+});
+
+// the offline copy, once per worker, never twice at a time; a failure leaves the older copy and is tried
+// again at the next page's ask
+let filling = null;
+self.addEventListener('message', (e) => {
+    if (e.data !== 'precache') return;
+    if (!filling) filling = (async () => { if (!(await complete(CACHE_NAME))) await precache(); await dropOld(); })().catch(() => { filling = null; });
+    e.waitUntil(filling);
 });
 
 // every same-origin file is network-first and the cache is the fallback: a stale cache served
@@ -88,6 +106,14 @@ self.addEventListener('activate', (e) => {
 // gets SwarfSW.TIMEOUT_MS to answer before a cached copy is used. Precached files are not
 // rewritten at run time (only put back if missing), so the offline copy stays one build; other
 // files are kept as used.
+// a fetch the connection dropped (reset, flaky wifi), tried twice more before the cache or the
+// offline answer: a first visit has no cache to fall back on
+async function again(f) {
+    for (let t = 0; ; t++) {
+        try { return await f(); } catch (err) { if (t >= 2) throw err; await new Promise((res) => setTimeout(res, 300 * (t + 1))); }
+    }
+}
+
 function isNavigation(req) {
     return req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
 }
@@ -122,7 +148,7 @@ self.addEventListener('fetch', (e) => {
         const keep = precached || !new URL(key).search;
         e.respondWith((async () => {
             const out = await networkFirst({
-                network: () => fetch(req, { cache: noStore(req.url, nav) ? 'no-store' : 'no-cache' }),
+                network: () => again(() => fetch(req, { cache: noStore(req.url, nav) ? 'no-store' : 'no-cache' })),
                 cached: () => fromCache(req, nav),
                 good: (r) => storable(r, { url: req.url, destination: req.destination, navigate: nav }),
             });

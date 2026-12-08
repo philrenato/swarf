@@ -2,7 +2,7 @@
 // deploy's copy steps). It serves the folder itself on 127.0.0.1 so it can stop the server.
 //   node tools/probe_offline.mjs <site folder> [port]
 // 1. first visit: the worker installs with every listed file, the page is isolated, the engine reports its build
-// 2. an install that cannot fetch one file fails and leaves the complete cache and the worker in charge
+// 2. a new build with a file that cannot be fetched takes over at once; the older whole copy stays until the new one is whole
 // 3. an engine from another build: the page reloads once and then says so
 // 4. offline (server stopped and the browser offline): a reload brings the app and the engine back
 // A fresh browser profile in the system temp folder; nothing is downloaded.
@@ -80,11 +80,16 @@ try {
         for (const k of await caches.keys()) out[k] = (await (await caches.open(k)).keys()).length;
         return out;
     });
+    // the offline copy fills after the worker has taken over (swarf-sw.js, at the page's ask): wait for it
+    const whole = async (name, n = listed.length, ms = 60000) => {
+        const t0 = Date.now();
+        for (;;) { const c = await cacheState(); if ((c[name] || 0) >= n || Date.now() - t0 > ms) return c; await sleep(500); }
+    };
 
     // 1. first visit
     await page.goto(APP, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await settle();
-    let caches1 = await cacheState();
+    let caches1 = await whole(`swarf-shell-${stamp}`);
     check('first visit: page isolated and controlled', await page.evaluate(() => window.crossOriginIsolated && !!navigator.serviceWorker.controller));
     const gone1 = await page.evaluate(() => ({ lifted: JSON.parse(sessionStorage.getItem('probe-curtain') || '[]'), me: performance.timeOrigin }));
     check('first visit: no page that loaded again had lifted its curtain', gone1.lifted.length === 1 && gone1.lifted[0] === gone1.me, gone1);
@@ -103,27 +108,31 @@ try {
         caches1b[`swarf-shell-${stamp}`] === caches1[`swarf-shell-${stamp}`] && caches1b['other-app-test'] === 1, { caches: caches1b });
     await page.evaluate(async () => { await caches.delete('other-app-test'); });
 
-    // 2. a new deploy whose install cannot fetch one file
+    // 2. a new deploy with one file that cannot be fetched: its worker takes over at once (shared memory
+    //    never waits on the offline copy, 12-08), the older whole copy stays until the new one is whole
     const gone = path.join(app, 'swarf-materials.json');
     renameSync(gone, gone + '.away');
     writeFileSync(swFile, swText.replace(`'${stamp}'`, `'${stamp}-next'`));
-    const upd = await page.evaluate(async () => {
-        const r = await navigator.serviceWorker.getRegistration();
-        try { await r.update(); } catch (e) { return 'update threw: ' + e.message; }
-        const w = r.installing;
-        if (!w) return 'no install';
-        return await new Promise((res) => { w.addEventListener('statechange', () => { if (w.state === 'redundant' || w.state === 'activated') res(w.state); }); setTimeout(() => res('timeout ' + w.state), 30000); });
-    });
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), page.evaluate(() => document.getElementById('ver').click())]);
+    await settle();
+    await sleep(8000);   // the new copy's fill gives up on the missing file (three tries)
     const caches2 = await cacheState();
-    // the same failed install, from the version stamp: it says so and keeps this build
-    writeFileSync(swFile, swText.replace(`'${stamp}'`, `'${stamp}-next2'`));
-    await page.evaluate(() => document.getElementById('ver').click());
-    const said = await page.waitForFunction(() => /could not finish/.test(document.getElementById('ver').textContent), { timeout: 60000, polling: 300 }).then(() => true, () => false);
-    const caches2b = await cacheState();
-    check('failed install from the stamp: a plain note, no reload, complete cache kept', said && caches2b[`swarf-shell-${stamp}`] === caches1[`swarf-shell-${stamp}`] && !caches2b[`swarf-shell-${stamp}-next2`], { said, caches: caches2b });
-    check('failed install: new worker discarded, complete cache kept', upd === 'redundant' && caches2[`swarf-shell-${stamp}`] === caches1[`swarf-shell-${stamp}`] && !caches2[`swarf-shell-${stamp}-next`], { upd, caches: caches2 });
+    const next = `swarf-shell-${stamp}-next`;
+    check('new build, one file missing: the stamp reloads into it, isolated, under the new worker',
+        await page.evaluate(() => window.crossOriginIsolated && !!navigator.serviceWorker.controller), { caches: caches2 });
+    check('new build, one file missing: the older whole copy stays, the new one lacks only that file',
+        caches2[`swarf-shell-${stamp}`] === caches1[`swarf-shell-${stamp}`] && (caches2[next] || 0) === listed.length - 1, { caches: caches2, listed: listed.length });
     renameSync(gone + '.away', gone);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await settle();
+    const caches2b = await whole(next);
+    check('the file back: the next page fills the new copy and the older one goes',
+        caches2b[next] >= listed.length && !caches2b[`swarf-shell-${stamp}`], { caches: caches2b });
+    // back to this build (its own stamp) for what follows
     writeFileSync(swFile, swText);
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 60000 }), page.evaluate(() => document.getElementById('ver').click())]);
+    await settle();
+    caches1 = await whole(`swarf-shell-${stamp}`);
 
     // 3. the engine from another build (an update that landed while the page loaded)
     writeFileSync(workerFile, workerText.split(`"${stamp}"`).join('"some-other-build"'));

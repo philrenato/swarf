@@ -143,9 +143,9 @@ export async function init_sync() {
     // warn of degraded functionality when SharedArrayBuffers are missing
     // swarf: one plain sentence, and none on a first visit, whose one reload (swarf-sw.js, index.html)
     // brings the shared memory (live 086 in Firefox: three broken lines flashed before that reload)
-    const swReload = 'serviceWorker' in navigator && !navigator.serviceWorker.controller;
+    const swReload = 'serviceWorker' in navigator && location.protocol !== 'file:' && (WIN.__swarfCoiTries || 0) < 2;
     if (api.feature.work_alerts && !window.SharedArrayBuffer && !swReload) {
-        api.alerts.show("This window can't share memory with swarf's helpers, so simulate and some steps won't run. A private window can do this: open swarf in a normal window, or reload.", 12);
+        api.alerts.show("This window has no shared memory, so simulate and some steps won't run. Reload swarf. Still none: use a normal (not private) window in Chrome, or Safari 15.2 or newer.", 12);
     }
 
     // add keyboard focus handler (must use for iframes)
@@ -195,13 +195,9 @@ export async function init_sync() {
     const lift = () => { $('curtain').style.display = 'none'; };
     const reloadDue = () => {
         if (WIN.crossOriginIsolated !== false || !('serviceWorker' in navigator) || location.protocol === 'file:') return false;
-        try {
-            const t = +sessionStorage.getItem('swarf-coi-reload') || 0;
-            // a reload asked for by an earlier page that still left this one without shared memory:
-            // this browser cannot share it, and index.html does not try again
-            if (t && t < performance.timeOrigin && Date.now() - t < 10000) return false;
-        } catch (e) { return false; }
-        return true;
+        // this page is index.html's second try and still has none: this browser cannot share it, and
+        // index.html does not try again
+        return (WIN.__swarfCoiTries || 0) < 2;
     };
     if (!reloadDue()) lift();
     else {
@@ -1633,6 +1629,7 @@ function setup_keybd_nav() {
             { kind:'op', name:'pocket', body:'clears flat-bottomed hollows: trays, recesses, a sunk hole. pick the floor face and swarf clears down to it, inside its walls. a flat part has no floor to pick: the card\'s pocket in tex button opens tex with inlay picked, where you drag the shape and type the depth.', tags:'pocket cavity tray depth recess flat inlay' },
             { kind:'param', name:'stepover', body:'how far the bit moves sideways between passes, as a share of its width: the step card says 40 % of bit. swarf starts wood, foam and plastic at 30–45 %. wider cuts faster and works the bit harder.', tags:'stepover sideways pass spacing percent of bit' },
             { kind:'param', name:'step-down', body:'how deep each pass cuts, in mm or inches as mm | in says (type 1/8 or 3 mm). swarf keeps every preset under half the bit\'s width, which is careful for wood. deeper than the bit is wide and its flutes cannot clear the chips.', tags:'depth of cut step down stepdown doc layer pass' },
+            { kind:'param', name:'clear faces', body:'on rough\'s card, ticked unless you untick it: rough adds a pass on every flat floor between its step-downs, so a shallow engraved line or a step in the top is cut, not left standing.', tags:'clear faces flats flat floor engraving engraved line shallow rough misses skipped' },
             { kind:'param', name:'feed rate', body:'how fast the bit moves through the wood: mm/min, or in/min when mm | in says in. when in doubt: slower is safer.', tags:'feed feedrate mm/min in/min cutting speed' },
             { kind:'param', name:'plunge rate', body:'how fast the tool drives down into material. usually 30–50% of feed rate. too fast snaps end-mills.', tags:'plunge plungerate descent' },
             { kind:'param', name:'speed', body:'under the material: start is the safe numbers every step begins with; ¼, ½ and ¾ to max and max move rpm, feed, plunge and step-down together toward the most swarf works out for the bit and the machine, never past the machine. the line under it shows the numbers the steps of each bit get. go up one step at a time and listen. tick carbide beside the bit of a step, or in the bits list: a carbide bit starts faster and goes higher. its flutes are in the bits list; on the MR-1 an end mill counts as 4-flute unless it says. the project keeps the speed; the fields of each step can still be typed after: such a step is custom, keeps its numbers when the speed changes, and use the speed sets it back.', tags:'speed faster ceiling max start ramp carbide hss flutes' },

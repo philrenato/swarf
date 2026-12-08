@@ -531,7 +531,7 @@ function preparePreview(callback, scale = 1, offset = 0) {
  */
 function prepareAnimation() {
     if (!window.SharedArrayBuffer) {
-        api.alerts.show("Simulate can't run in this window: it can't share memory with swarf's helpers. A private window can do this: open swarf in a normal window, or reload.", 10);
+        api.alerts.show("Simulate needs shared memory, and this window has none. Reload swarf. Still none: use a normal (not private) window in Chrome, or Safari 15.2 or newer.", 12);
         return;
     }
     if (refused()) return;
