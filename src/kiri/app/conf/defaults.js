@@ -197,6 +197,25 @@ function normalize(settings) {
     return settings;
 }
 
+// swarf, once per browser (Phil 12-08): rough's "clear faces" on, in the saved settings and the rough
+// steps already made, so a shallow engraved line is cut; it was off and not on the card. Unticked
+// after this, it stays unticked. Called on the settings restored from storage (manager.js), not in
+// normalize: normalize first runs on the built-in defaults, which took the once and left the saved ones.
+// True when it changed them: the caller saves at once (settings are restored more than once at start).
+function roughFlatsOnce(settings) {
+    const KEY = 'swarf-rough-flats-1208';
+    try { if (typeof localStorage === 'undefined' || localStorage.getItem(KEY)) return false; } catch (e) { return false; }
+    const on = (proc) => {
+        if (!proc || typeof proc !== 'object') return;
+        proc.camRoughFlat = true;
+        for (const op of proc.ops || []) if (op && op.type === 'rough') op.flats = true;
+    };
+    on(settings.process);
+    forValues(settings.sproc && settings.sproc.CAM || {}, on);
+    try { localStorage.setItem(KEY, '1'); } catch (e) { /* private window: asked again next load */ }
+    return true;
+}
+
 // auto field renaming on import
 const renamed = {
     camWideCutout: "camOutlineWide",
@@ -229,6 +248,7 @@ const renamed = {
 export const conf = {
     // --------------- helper functions
     normalize,
+    roughFlatsOnce,
     device_from_code,
     fill_cull_once,
     // --------------- device and process defaults
@@ -604,7 +624,7 @@ export const conf = {
                 camRegisterThru: 5,
                 camRoughAll: false,
                 camRoughDown: 2,
-                camRoughFlat: false,
+                camRoughFlat: true,    // swarf: a shallow floor between step-downs (an engraved line) is cut (Phil 12-08)
                 camRoughIn: false,
                 camRoughOmitThru: false,
                 camRoughOmitVoid: false,

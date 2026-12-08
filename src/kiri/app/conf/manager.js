@@ -506,6 +506,7 @@ function restoreSettings(save) {
         }
     }
     settings = normalize(newset);
+    if (conf.roughFlatsOnce(settings)) local.setItem('ws-settings', JSON.stringify(settings));
     // override camera from settings
     if (settings.controller.view) {
         local.removeItem('ws-camera');

@@ -508,7 +508,7 @@ export function opRender() {
             clazz.push('tex-step');
         }
         const SWARF_OP_FIELDS = {
-            rough:   ['tool','rate','down','step','inside'],
+            rough:   ['tool','rate','down','step','inside','flats'],
             outline: ['tool','rate','down','step','inside','outside','leave','lastpass'],
             pocket:  ['tool','rate','down','step'],
             contour: ['tool','pattern','lineAngle','rate','step','inside'],
@@ -531,7 +531,7 @@ export function opRender() {
             const tex = rec.texmark && window.__swarfTex && window.__swarfTex.stepCard ? window.__swarfTex.stepCard(rec.texmark) : null;
             const labels = { tool: 'tool', rate: 'feed', down: 'stepdown', step: 'stepover', plunge: 'plunge', path: 'path', finish: 'finish', texstep: 'stepover',
                              inside: 'inside only', outside: 'outside only', all: 'clear all',
-                             flats: 'flats', curves: 'curves', leave: 'leave', lastpass: 'last pass',
+                             flats: rec.type === 'rough' ? 'clear faces' : 'flats', curves: 'curves', leave: 'leave', lastpass: 'last pass',
                              pattern: 'pattern', lineAngle: 'angle' };
             // a drill's feed is how fast it goes down, and its step-down a peck
             if (rec.type === 'drill') { labels.rate = 'plunge'; labels.down = 'peck'; }
@@ -548,6 +548,7 @@ export function opRender() {
                 finish: 'how close the raster\'s passes run: smoother takes longer; ridged and bold leave them showing. Typing a stepover makes it custom',
                 texstep: rec.type === 'inlay' ? `stepover: how far apart the pocket's rings are, in ${inch ? 'inches' : 'mm'}; 40% of the bit unless you type your own` : `stepover: how far apart the raster's passes are, in ${inch ? 'inches' : 'mm'}; a finish sets it, or type your own`,
                 inside: 'cut only inside the part outline',
+                flats: 'clear faces: a pass on every flat floor between step-downs, so a shallow engraving is cut too',
                 pattern: 'how the passes run over the surface: lines one way, cross (lines both ways), or perimeter (rings from the edge in, round every hole too)',
                 lineAngle: 'which way the lines run: 0 along X, 90 along Y, kept between 0 and 180. Cross adds lines at right angles to these. Perimeter has no angle',
                 outside: 'cut only outside the part outline',
