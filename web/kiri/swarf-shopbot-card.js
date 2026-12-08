@@ -404,6 +404,8 @@
       const rate = this.rate;
       const segs = this.profile(todo, from, vIn);
       for (const s of segs) {
+        // the plan step being streamed: the page's time left reads it (the card says no line of its own)
+        if (s.mv.si !== undefined) st.si = s.mv.si;
         const tgt = this.toSteps(s.mv);
         const d = { x: tgt.x - cur.x, y: tgt.y - cur.y, z: tgt.z - cur.z };
         const n = Math.max(Math.abs(d.x), Math.abs(d.y), Math.abs(d.z));

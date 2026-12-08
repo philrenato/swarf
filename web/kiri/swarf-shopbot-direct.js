@@ -524,7 +524,7 @@
             // here on every ack, the page's redraw would hold the next block back long enough for the card to
             // run dry at a trace's speed, and the bit stopped and started (a jerky
             // trace)
-            if (p.st) this.soon({ pos: this.work(p.st.cur), line: p.st.line > 0 ? p.st.line : this.state.line, inputs });
+            if (p.st) this.soon({ pos: this.work(p.st.cur), line: p.st.line > 0 ? p.st.line : this.state.line, step: p.st.si, inputs });
           }
         });
       } catch (e) {

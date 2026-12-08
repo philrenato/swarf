@@ -2449,11 +2449,14 @@ body.swarf-run-open { filter: none !important; }
     keepAwake(true);
     S.job = plan.kind;
     if (S.machine.setOverride) S.machine.setOverride(100);   // each job starts at its own feeds
-    S.runMoves = plan.moves; S.runIdx = 0; S.userStopped = false;
+    S.runMoves = plan.moves; S.runPlan = plan; S.runIdx = 0; S.userStopped = false;
+    // a new job's clock starts fresh: one started within a second of the last kept its learned pace (12-08)
+    TL.real = TL.exp = TL.at = 0; TL.done = null; TL.ratio = 1;
     showPlan(plan);
     view.progress(0);
     if (S.machine instanceof M.SimMachine) S.machine.timeScale = S.simRate;
     S.machine.run(plan);
+    tlTick();   // the box shows this job at once, never the last job's number for up to a second
     if (!S.machine.state.running) tell(`Not run: ${String(S.machine.state.note || '').replace(/^not run: /i, '')}.`, 'warn');
     refresh();
   }
@@ -2793,8 +2796,9 @@ body.swarf-run-open { filter: none !important; }
     const plan = resumePlan();
     if (!plan) { S.machine.resume(); return; }
     if (plan.problems.length) { tell(`Not resumed: ${plan.problems[0]}.`, 'warn'); return; }
-    S.runMoves = plan.moves; S.runIdx = 0;
+    S.runMoves = plan.moves; S.runPlan = plan; S.runIdx = 0;
     S.machine.resume(window.SwarfRunPlan.arm(plan));
+    tlTick();
   }
 
   // ------------------------------------------------------------ the MR-1 (swarf-grbl.js)
@@ -3176,7 +3180,7 @@ body.swarf-run-open { filter: none !important; }
     // directions proven on the real box (no flips), so the check card waits for its button
     if (st.dialog) el.askText.textContent = st.dialog.caption || st.dialog.message || '';
     // a finished trace completes the trace step; a stopped one does not
-    if ((st.kind === 'shopbot' || st.kind === 'grbl') && st.running) st.line = lineAt(st.pos);
+    if ((st.kind === 'shopbot' || st.kind === 'grbl') && st.running) { const at = stepAt(st.step); st.line = at !== null ? at : lineAt(st.pos); }
     if (st.routerUnknown && !S.fault && !st.estopped) S.fault = isGrbl() ? 'swarf could not tell whether the spindle was still on' : 'swarf could not tell whether the router was still on';
     // the e-stop latches once, when its note first appears (the note stays in the state after)
     // the e-stop: swarf lets go of the machine, and connecting again clears it, so no
@@ -3217,14 +3221,30 @@ body.swarf-run-open { filter: none !important; }
     refresh();
   }
 
-  // The USB card does not report the line it is on; take the nearest segment of the
-  // running program, searching forward from the last match so loops in the
-  // path do not send it backwards.
+  // The ShopBot's planner says which plan step it is streaming: its move is where the job is (never
+  // backwards). null when there is no step to go by.
+  function stepAt(si) {
+    const moves = S.runMoves, plan = S.runPlan;
+    if (!Number.isInteger(si) || !moves || !plan || plan.moves !== moves) return null;
+    if (S.runStepOf !== plan) {
+      let k = -1; S.runStepMove = plan.steps.map(s => (s.move ? ++k : Math.max(0, k)));
+      S.runStepOf = plan;
+    }
+    const i = S.runStepMove[si];
+    if (i === undefined || i >= moves.length) return null;
+    S.runIdx = Math.max(S.runIdx || 0, i);
+    return moves[S.runIdx].line;
+  }
+  // No step to go by (the MR-1): take the segment nearest the bit, searching forward from the last
+  // match. Of segments within a hair of the nearest, the earliest: the bit's position is rounded to
+  // motor steps, and a later pass through the same spot (a retract straight up at the corner where a
+  // ramp starts) must not look nearer and send the count to the end of the job (12-08, a student's
+  // "2 min left" that was 18).
   function lineAt(p) {
     const moves = S.runMoves;
     if (!moves || !moves.length) return 0;
     let best = S.runIdx || 0, bd = Infinity;
-    const end = Math.min(moves.length, best + 600);
+    const end = Math.min(moves.length, best + 600), ds = [];
     for (let i = best; i < end; i++) {
       const m = moves[i];
       const dx = m.x - m.x0, dy = m.y - m.y0, dz = m.z - m.z0;
@@ -3232,8 +3252,10 @@ body.swarf-run-open { filter: none !important; }
       let t = L ? ((p.x - m.x0) * dx + (p.y - m.y0) * dy + (p.z - m.z0) * dz) / L : 0;
       t = Math.max(0, Math.min(1, t));
       const d = Math.hypot(m.x0 + dx * t - p.x, m.y0 + dy * t - p.y, m.z0 + dz * t - p.z);
-      if (d < bd - 1e-6) { bd = d; best = i; }
+      ds.push(d);
+      if (d < bd) bd = d;
     }
+    for (let j = 0; j < ds.length; j++) if (ds[j] <= bd + 0.05) { best += j; break; }
     S.runIdx = best;
     return moves[best].line;
   }

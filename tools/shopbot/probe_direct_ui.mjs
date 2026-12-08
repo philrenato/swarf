@@ -480,7 +480,14 @@ try {
     await page.evaluate(() => { for (const c of document.querySelectorAll('.sr-sheet.on input[type=checkbox]')) c.click(); document.querySelector('#swarf-run .sr-sheet.on .go').click(); });
     await page.waitForFunction(() => window.__swarfRun.state.machine.state.running, { timeout: 5000 }).catch(() => {});
     await page.screenshot({ path: `${OUT}/3-tracing.png` });
+    // time left while the trace streams (12-08): the planner's step reaches the page, and the count only comes down
+    const lefts = [];
+    const tl = setInterval(async () => lefts.push(await page.evaluate(() => { const st = window.__swarfRun.state.machine.state, e = document.querySelector('#swarf-run .sr-left'); return st.running ? { step: st.step, s: e && e.dataset.s !== undefined ? +e.dataset.s : null } : null; }).catch(() => null)), 250);
     await page.waitForFunction(() => !window.__swarfRun.state.machine.state.running, { timeout: 120000 });
+    clearInterval(tl);
+    const tls = lefts.filter(v => v && v.s !== null);
+    const ups = tls.filter((v, i) => i && v.s > tls[i - 1].s + 1);
+    check(tls.length >= 3 && tls.some(v => Number.isInteger(v.step)) && !ups.length, `trace: time left from the streamed step, only coming down (${tls.map(v => v.s).join(' ')}; steps ${tls.map(v => v.step).join(' ')})`);
     const end = await page.evaluate(() => ({ note: window.__swarfRun.state.machine.state.note,  outs: window.__stub.state.outs, say: document.querySelector('.sr-say').textContent }));
     check(end.note === 'program finished', `trace: ${end.note} — "${end.say}"`);
     check(end.outs === p7before, `trace left outputs alone (outputs ${p7before} → ${end.outs})`);
