@@ -185,6 +185,7 @@ function prepare_open(widget, settings, print, firstPoint, update) {
         newOutput = print.output || [],
         nextIsMove = true,
         nextIsNewOp = false,
+        liftNext = false,     // swarf: the next travel goes up and over (a new column, depth first)
         plungeRate = camFastFeedZ,
         printPoint,
         tool,
@@ -712,6 +713,16 @@ function prepare_open(widget, settings, print, firstPoint, update) {
             }
         }
 
+        // swarf: depth first cuts one part (a column) to the bottom before the next is begun, so the wood
+        // between them still stands, whatever the travel boundary says: the edge of what a layer clears is
+        // the union of every part's paths at that layer, and two grooves that touch merge into one region.
+        // A link from the bottom of one column to the top of the next fed up through it (fuzz 12-08: 5/16 bit,
+        // 15 mm gap, 13.6 mm into an uncut wall). The first travel of a new column goes up and over.
+        if (liftNext && (emit === 0 || emit === false)) {
+            liftNext = false;
+            if (printPoint.z < stockZ || point.z < stockZ) upAndOver = upAndOver || 'column';
+        }
+
         if (upAndOver) {
             if (debug) console.log('upAndOver', { upAndOver, camForceZMax });
             layerPush(printPoint.clone().setZ(zSafe), 0, 0, tool);
@@ -848,12 +859,14 @@ function prepare_open(widget, settings, print, firstPoint, update) {
             if (poly) {
                 let output = [];
                 setTravelBoundary(tops.tool_shadow);
+                if (!inside) liftNext = true;
                 emit_flat([ poly ], output);
                 let engage = slowEngage;
                 for (let poly of output) {
                     polyEmit(poly, CLOSEST_TO_PP, engage);
                     engage = false;
                 }
+                liftNext = false;
                 if (outline) {
                     output.forEach(poly => {
                         descend(stack.slice(1), poly, outline);
