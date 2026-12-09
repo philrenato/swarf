@@ -14,7 +14,7 @@
 (function (root) {
   'use strict';
   root.SwarfSafetyWords = Object.freeze({
-    keyPause: 'Any key pauses while swarf is in front. Not an emergency stop.',
+    keyPause: 'Any key pauses while Swarf is in front. Not an emergency stop.',
     finished: 'At Finished, wait until the bit has stopped turning. Then vacuum, raise the bit and unscrew the board. Cut the tabs away from the machine.',
     coasting: 'Finished. The router is off, but the bit is still slowing down: keep your hands clear until it has stopped turning.',
     emergency: 'In an emergency, step on the red e-stop on the floor and keep clear until everything has stopped.'

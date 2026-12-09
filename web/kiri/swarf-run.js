@@ -1849,10 +1849,10 @@ body.swarf-run-open { filter: none !important; }
       if (isGrbl()) {
         // the MR-1's own pause stops the spindle; a hold from the machine's button leaves it turning
         if (st.paused) return say(`${what}: paused, ${({ off: 'spindle off', idle: 'spindle off', unsure: 'the spindle may still be turning', starting: 'the spindle starting', turning: 'the spindle still turning' })[st.spin] || 'spindle stopping'}.`, 'warn');
-        return say(`${what}${where}. Stay at the machine. Any key pauses it while swarf is in front (the bit held, then the spindle stopped); that is not an emergency stop. In an emergency, press the MR-1's e-stop.`);
+        return say(`${what}${where}. Stay at the machine. Any key pauses it while Swarf is in front (the bit held, then the spindle stopped); that is not an emergency stop. In an emergency, press the MR-1's e-stop.`);
       }
       if (st.paused) return say(`${what}: paused, router off. Press resume to go on, or end the job.`, 'warn');
-      return say(`${what}${where}. Stay at the machine. Any key pauses it while swarf is in front (router off, bit held); that is not an emergency stop. ${(window.SwarfSafetyWords || {}).emergency || 'In an emergency, step on the red e-stop on the floor.'}`);
+      return say(`${what}${where}. Stay at the machine. Any key pauses it while Swarf is in front (router off, bit held); that is not an emergency stop. ${(window.SwarfSafetyWords || {}).emergency || 'In an emergency, step on the red e-stop on the floor.'}`);
     }
     if (st && !st.connected && st.estopped) return say(`The e-stop stopped the machine${S.stoppedAt ? ` at line ${S.stoppedAt}` : ''}, and swarf let go of it. When everything has stopped and the machine is safe, press connect${S.stoppedAt ? ': if nothing has moved, it can resume where it stopped' : ''}.`, 'bad');
     if (st && !st.connected && S.lostAt) return say(isGrbl() ? `The USB link dropped at line ${S.lostAt}. The MR-1 may finish the moves it already has, with the spindle on: press its e-stop. Plug in, press connect, home, then continue from line ${S.lostAt}.` : `The USB link dropped at line ${S.lostAt}. If the machine is still moving or the router still turns, press the floor e-stop. Plug in, press connect, then continue from line ${S.lostAt}.`, 'bad');

@@ -91,7 +91,7 @@ try {
     const first = r.querySelector('h3').textContent; r.querySelector('.st-next').click(); const second = r.querySelector('h3').textContent, show = r.querySelector('.st-show').textContent;
     const pages = T.PAGES.length, mail = /@/.test(T.PAGES.map(p => [p.h, ...(p.p || []), ...(p.list || [])].join(' ')).join(' '));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    const words = T.PAGES.every(p => !(p.p || []).some(t => /%\w+%/.test(T.words(t)) || (/%/.test(t) && !T.words(t)))) && /stopped turning/.test(T.words('%finished%')) && /while swarf is in front/.test(T.words('%keyPause%'));
+    const words = T.PAGES.every(p => !(p.p || []).some(t => /%\w+%/.test(T.words(t)) || (/%/.test(t) && !T.words(t)))) && /stopped turning/.test(T.words('%finished%')) && /while swarf is in front/i.test(T.words('%keyPause%'));
     return { first, second, show, pages, mail, stacked, words, open: r.classList.contains('on') }; });
   check(qs && /Run the ShopBot with swarf/.test(qs.first) && /pick the ShopBot/.test(qs.second) && qs.show === 'use the ShopBot' && qs.pages === 13 && qs.stacked && qs.words && !qs.mail && !qs.open, `the quick start: ${JSON.stringify(qs)}`);
   // sounds: made by the browser, the chip turns them off and on
