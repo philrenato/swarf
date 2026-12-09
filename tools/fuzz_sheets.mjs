@@ -103,4 +103,6 @@ for (let c = 1; c <= +CASES; c++) {
   fs.writeFileSync(`${OUT}/c${String(c).padStart(3, '0')}.json`, JSON.stringify(meta));
   console.log('case', c, plan.ops.join('+'), tool.name, 'down', plan.down, 'df', plan.depthFirst, 'parts', s.parts.length, 'gap', s.gap, units, meta.error || meta.done);
 }
-await browser.close();
+// a headless browser can hang on close after a long run: the cases are written, so leave
+await Promise.race([browser.close(), wait(10000)]);
+process.exit(0);
