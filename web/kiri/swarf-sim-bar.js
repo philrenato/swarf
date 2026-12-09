@@ -130,7 +130,7 @@
       row.className = 'swarf-sim-extra swarf-sim-speeds';
       row.style.cssText = 'display:inline-flex; gap:4px; align-items:center; margin:0 4px;';
       const sw = document.createElement('span'); sw.className = 'swarf-sim-word'; sw.textContent = 'speed';
-      sw.title = 'How fast simulate plays, times the real cut on the machine: 10× plays a 10 minute cut in one';
+      sw.title = 'Times the real cut: 10× plays 10 minutes in one';
       row.append(sw);
       const chips = [];
       const paint = () => { for (const c of chips) { const on = c.times === window.__swarfSimTimes; c.classList.toggle('swarf-toggle-on', on); c.classList.toggle('swarf-toggle-off', !on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
