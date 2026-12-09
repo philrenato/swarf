@@ -1721,7 +1721,6 @@ function stlUnitsFlush() {
     const L = self.SwarfLength, say = v => L ? L.say(v) : `${+v.toFixed(1)} mm`;
     const size = (w, k) => { const b = w.getBoundingBox(), s = b.getSize(new THREE.Vector3()).multiplyScalar(k); return `${say(s.x)} × ${say(s.y)} × ${say(s.z)}`; };
     const many = list.length > 1;
-    for (const r of list) r.picked = true;   // the reading shown is the pick until another is pressed
     const host = $('mod-any');
     host.innerHTML = [
         `<div class="image-convert-dialog f-col a-center swarf-import swarf-stl-units">`,
@@ -1729,9 +1728,8 @@ function stlUnitsFlush() {
         `  <p class="image-convert-copy t-just">an STL has no units${many ? ': check each size' : ''}.</p>`,
         `  <div class="swarf-stl-files">`,
         ...list.map((r, i) => [
-            `  <div class="swarf-stl-file${r.picked ? '' : ' swarf-stl-ask'}" id="stl-f${i}-${rnd}">`,
+            `  <div class="swarf-stl-file" id="stl-f${i}-${rnd}">`,
             many ? `    <h4>${esc(r.name)}</h4>` : '',
-            r.picked || !many ? '' : `    <p class="swarf-stl-askline">? pick one</p>`,
             `    <p class="image-convert-copy t-just">${esc(stlUnitsSay(r.read))}</p>`,
             ...['mm', 'in', 'm'].map(u => `    <label><input type="radio" name="stl-u${i}-${rnd}" value="${u}"> ${STL_NAMES[u]}: <span data-u="${u}"></span></label><br>`),
             `  </div>`
@@ -1741,20 +1739,8 @@ function stlUnitsFlush() {
         `</div>`
     ].join('');
     const ok = $(`stl-ok-${rnd}`);
-    const owed = () => list.filter(r => !r.picked && api.widgets.all().includes(r.w));
-    const ready = () => {
-        ok.disabled = owed().length > 0;
-        ok.title = ok.disabled ? 'pick units for each file marked ?' : '';
-    };
     list.forEach((r, i) => {
         const box = $(`stl-f${i}-${rnd}`);
-        const pick = () => {
-            if (r.picked) return;
-            r.picked = true;
-            box.classList.remove('swarf-stl-ask', 'swarf-stl-nudge');
-            box.querySelector('.swarf-stl-askline')?.remove();
-            ready();
-        };
         const radios = [...box.querySelectorAll('input')];
         const show = () => {
             if (!box.isConnected) return;
@@ -1779,12 +1765,10 @@ function stlUnitsFlush() {
                 undo: `${r.name} read as ${STL_NAMES[from]} again`, redo: `${r.name} read as ${STL_NAMES[to]} again`
             });
         };
-        // click, not change: pressing the reading already shown is a pick too
-        for (const x of radios) x.onclick = () => { if (x.checked) { pick(); set(x.value); } };
+        for (const x of radios) x.onclick = () => { if (x.checked) set(x.value); };
         show();
     });
-    ready();
-    ok.onclick = () => { if (!owed().length) { api.modal.hold(); api.modal.hide(); } };
+    ok.onclick = () => api.modal.hide();
     api.modal.show('any');
     // once the units are settled: a file whose pieces sit at different heights becomes a part per piece
     const settle = () => {
@@ -1792,15 +1776,6 @@ function stlUnitsFlush() {
         for (const r of list) try { api.selection.level(r.w); } catch (e) { /* left as one part */ }
     };
     setTimeout(settle, 300);
-    if (owed().length) api.modal.hold(() => owed().length > 0, () => {
-        for (const [i, r] of list.entries()) {
-            const box = $(`stl-f${i}-${rnd}`);
-            if (!box || r.picked) continue;
-            box.classList.remove('swarf-stl-nudge');
-            void box.offsetWidth;
-            box.classList.add('swarf-stl-nudge');
-        }
-    });
 }
 
 const OBJ_TURN = { z: -Math.PI / 2, y: Math.PI / 2 };   // from the other reading to this one
