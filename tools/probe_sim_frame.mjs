@@ -20,6 +20,9 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   const size = async (w, h) => { await page.setViewport({ width: w, height: h }); await wait(500); };
   await size(1440, 900);
+  // the framing checks look at the board where the run ends ("bed slides" moves it with the bit): at max
+  // a run is over before they measure (12-09: simulate's speed became times the real cut, default 50x)
+  await page.evaluateOnNewDocument(() => { try { localStorage.setItem('swarf.sim.times', 'max'); } catch (e) {} });
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await page.waitForFunction(() => !!(window.kiri?.api?.platform?.load_svg && window.moto?.space), { timeout: 90000, polling: 200 });
   await wait(1500);
@@ -111,34 +114,50 @@ try {
     await leave();
   }
 
-  // the speed row, against the clock
+  // the speed row (12-09): a chip is times the real cut. 10x plays at about 10x the clock; the words beside
+  // it stay empty while it keeps up, and at max say how fast it went
   await size(1440, 900);
   // a round part: enough short moves for the run to last. (A straight outline plays in under a second.)
   await fresh();
   await page.evaluate(() => { window.kiri.api.platform.load_svg('<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="0 0 200 200"><circle cx="100" cy="100" r="100"/></svg>', 'round', { depth: 12, resolution: 2, segmin: 48, soup: true, dpi: 0 }); }); await wait(900);
   await outline(); await toolpaths(); await wait(1500);
   await page.evaluate(() => document.getElementById('act-animate').click());
-  await page.waitForFunction(() => !!window.__swarfSimStock, { timeout: 60000, polling: 100 });
-  const T0 = Date.now();
-  let start = null, end = null, seconds = 0, shown = '', times = 0;
-  while (Date.now() - T0 < 180000) {
-    const s = await page.evaluate(() => { const E = window.SwarfEstimateUI.state(), e = document.getElementById('swarf-sim-real'); return { f: E.frac, sec: E.est?.seconds, text: e?.textContent || '', times: +(e?.dataset.times || 0), title: e?.title, vis: !!e?.offsetParent }; });
-    if (s.sec) seconds = s.sec;
-    if (s.f > 0.02 && !start) start = { t: Date.now(), f: s.f };
-    if (s.text) { shown = s.text; times = s.times; }
-    if (s.f >= 0.9 && !end) { end = { t: Date.now(), f: s.f }; break; }
-    await wait(100);
-  }
-  check(/^about [\d.]+× real time$/.test(shown), `the speed row says it: "${shown}"`);
-  const rowTitle = await page.evaluate(() => document.getElementById('swarf-sim-real')?.title);
-  check(!!rowTitle, 'with a tooltip');
-  check(start && end && seconds > 0, `the run was timed (est ${seconds.toFixed(0)} s)`);
-  if (start && end && seconds > 0) {
-    const wall = (end.t - start.t) / 1000, real = (end.f - start.f) * seconds / wall;
-    console.log(`note: ${seconds.toFixed(0)} s of cutting played in ${(wall / (end.f - start.f)).toFixed(1)} s: ${real.toFixed(1)}× measured, ${times}× shown`);
-    check(times > 0 && times / real < 1.5 && real / times < 1.5, `what it says is what happened (${times}× shown, ${real.toFixed(1)}× measured here)`);
-  }
-  check(await page.evaluate(() => !/machine's own speed/.test([...document.querySelectorAll('#layer-animate input')].map(i => i.title).join(' '))), "the field no longer calls 1 the machine's own speed");
+  await page.waitForFunction(() => !!window.__swarfSimStock && [...document.querySelectorAll('.swarf-sim-times')].some(c => c.offsetParent), { timeout: 60000, polling: 100 });
+  const timed = async (chip) => {
+    await page.evaluate(c => [...document.querySelectorAll('.swarf-sim-times')].find(b => b.textContent === c && b.offsetParent)?.click(), chip);
+    await page.evaluate(() => [...document.querySelectorAll('#layer-animate button[title="restart"]')].find(b => b.offsetParent)?.click());
+    await page.waitForFunction(() => window.SwarfEstimateUI.state().frac < 0.05, { timeout: 30000, polling: 50 }).catch(() => {});
+    const lit = await page.evaluate(() => [...document.querySelectorAll('.swarf-sim-times.swarf-toggle-on')].filter(b => b.offsetParent).map(b => b.textContent).join(','));
+    const T0 = Date.now(); let start = null, end = null, seconds = 0, text = '', times = 0;
+    while (Date.now() - T0 < 180000) {
+      const s = await page.evaluate(() => { const E = window.SwarfEstimateUI.state(), e = document.getElementById('swarf-sim-real'); return { f: E.frac, sec: E.est?.seconds, text: e?.textContent || '', times: +(e?.dataset.times || 0) }; });
+      if (s.sec) seconds = s.sec;
+      if (s.f > 0.05 && s.f < 0.5 && !start) start = { t: Date.now(), f: s.f };
+      if (start) { text = s.text || text; times = s.times || times; }
+      if (start && s.f >= start.f + 0.3 && !end) { end = { t: Date.now(), f: s.f }; break; }
+      await wait(100);
+    }
+    const real = start && end && end.t > start.t ? (end.f - start.f) * seconds / ((end.t - start.t) / 1000) : 0;
+    return { lit, seconds, real, text, times };
+  };
+  const ten = await timed('10×');
+  console.log(`note: 10×: ${ten.seconds.toFixed(0)} s of cutting, ${ten.real.toFixed(1)}× measured, words "${ten.text}"`);
+  check(ten.lit === '10×', `the chip pressed is the one lit (${ten.lit})`);
+  check(ten.real > 7 && ten.real < 13, `10× plays at about ten times the real cut (${ten.real.toFixed(1)}×)`);
+  check(ten.text === '', `while it keeps up, no words beside the chips ("${ten.text}")`);
+  // max: the whole run, restart to the end (it can be over before a 100 ms look)
+  await page.evaluate(() => [...document.querySelectorAll('.swarf-sim-times')].find(b => b.textContent === 'max' && b.offsetParent)?.click());
+  // the page notes when the run starts over and when it ends
+  await page.evaluate(() => { const U = window.SwarfEstimateUI, f = U.simAt; window.__mx = { n: 0 }; U.simAt = function (x) { const n = performance.now(), m = window.__mx; m.n++; if (x < 0.99) m.low = true; if (x >= 0.99 && m.low && !m.b) m.b = n; return f.apply(this, arguments); }; });
+  await page.evaluate(() => { window.__mx.a = performance.now(); [...document.querySelectorAll('#layer-animate button[title="restart"]')].find(b => b.offsetParent)?.click(); });
+  await page.waitForFunction(() => window.__mx.b, { timeout: 60000, polling: 50 }).catch(() => {});
+  const mxWall = await page.evaluate(() => window.__mx.b ? (window.__mx.b - window.__mx.a) / 1000 : 99), mxText = await page.evaluate(() => document.getElementById('swarf-sim-real')?.textContent || '');
+  console.log('note: max updates', await page.evaluate(() => JSON.stringify(window.__mx)));
+  console.log(`note: max: ${ten.seconds.toFixed(0)} s of cutting in ${mxWall.toFixed(2)} s, words "${mxText}"`);
+  check(mxWall < ten.seconds / 10 / 2, `max is well past 10× (${mxWall.toFixed(1)} s for ${ten.seconds.toFixed(0)} s of cutting)`);
+  check(mxText === '' || /^about [\d.]+×$/.test(mxText), `at max the words are how fast, or none for a run too short to time ("${mxText}")`);
+  check(await page.evaluate(() => !document.querySelector('#layer-animate button[title="toggle speed"]')?.offsetParent), "Kiri's hidden fast-forward cycle is gone from the bar");
+  check(await page.evaluate(() => localStorage.getItem('swarf.sim.times')) === 'max', 'the speed is remembered on this computer');
   check(!errors.length, `no page errors: ${errors.slice(0, 3).join(' | ')}`);
 } catch (e) { check(false, `the probe stopped: ${e.message}`); }
 await browser.close();

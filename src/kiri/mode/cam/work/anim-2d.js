@@ -24,7 +24,7 @@ export function init(worker) {
         const textured = (process.ops || []).some(o => o && (o.type === 'texture' || o.type === 'pierce' || o.type === 'inlay' || o.type === 'vcarve' || o.type === 'engrave') && !o.disabled);
         const density = Math.min(textured ? 1e6 : Infinity, parseInt(settings.controller.animesh) * 1000 * (textured ? 2 : 1));
 
-        pathIndex = 0;
+        pathIndex = 0; skipDist = 0;
         // swarf: every move carries its step's place in the step list (slice.js _swarfStep), sent with
         // the bit's position, so the simulate trail can show and hide each step's paths
         for (const level of print.output) if (Array.isArray(level)) for (const o of level) if (o) o.swarfStep = level.mode?._swarfStep;
@@ -82,6 +82,10 @@ export function init(worker) {
     dispatch.animate = function(data, send) {
         renderPause = data.pause || renderPause;
         renderSpeed = data.speed || 0;
+        // swarf: times = how many times the real cut's speed it plays (Infinity = as fast as it can);
+        // every play or new speed starts the clock again, so a pause never comes back as a rush
+        renderTimes = data.times === undefined ? null : (data.times === null ? Infinity : +data.times);
+        clockWall = 0; clockMach = 0;
         if (animating) {
             return send.done();
         }
@@ -150,6 +154,11 @@ let renderDone = false;
 let renderPause = 10;
 let renderSteps = 0;
 let renderSpeed = 0;
+let renderTimes = null;   // swarf: null = Kiri's own pace (distance per frame)
+let clockWall = 0;        // swarf: when this run's clock started (performance.now)
+let clockMach = 0;        // swarf: machine seconds played since then
+let chunkWall = 0;        // swarf: when this chunk of work began
+let skipDist = 0;         // swarf: path length since the last move drawn (short ones are skipped, not their time)
 let pathT = null;
 let skipMove = null;
 let toolUpdate;
@@ -233,6 +242,7 @@ function renderPath(send) {
         const dx = np.x - lp.x, dy = np.y - lp.y, dz = np.z - lp.z;
         const dist = Math.sqrt(dx*dx  + dy*dy + dz*dz);
         renderDist += dist;
+        skipDist += dist;
 
         // skip moves that are less than grid resolution
         if (renderDist < rezstep) {
@@ -242,6 +252,9 @@ function renderPath(send) {
 
         const md = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz));
         const st = Math.ceil(md / rezstep);
+        // swarf: the machine's seconds for this move (all of renderDist: the short moves skipped above too)
+        const secs = 60 * skipDist / (next.emit ? (next.speed || 1000) : 6000);
+        skipDist = 0;
         const mx = dx / st, my = dy / st, mz = dz / st;
         const moves = [];
         for (let i=0, x=lp.x, y=lp.y, z=lp.z; i<st; i++) {
@@ -251,7 +264,7 @@ function renderPath(send) {
             z += mz;
         }
         moves.push(next.point);
-        renderMoves(id, moves, send);
+        renderMoves(id, moves, send, 0, secs / moves.length);
     } else {
         last = next;
         if (tool) {
@@ -262,7 +275,7 @@ function renderPath(send) {
     }
 }
 
-function renderMoves(id, moves, send, seed = 0) {
+function renderMoves(id, moves, send, seed = 0, per = 0) {
     for (let index = seed; index<moves.length; index++) {
         const pos = moves[index];
         if (!pos) {
@@ -271,6 +284,26 @@ function renderMoves(id, moves, send, seed = 0) {
         tool.pos = pos;
         deformMesh(pos, send);
         toolUpdate = { mesh_move: { id, pos, step: last?.swarfStep }};
+        // swarf: paced by the machine's clock. Draw a frame when the bit is a frame ahead of the clock
+        // (then wait for it), or when a frame's worth of work is done (as fast as it can: max, or a
+        // speed this computer can't reach)
+        if (renderTimes !== null) {
+            const now = performance.now();
+            if (!clockWall) { clockWall = now; clockMach = 0; chunkWall = now; }
+            clockMach += per;
+            let ahead = clockWall + clockMach / renderTimes * 1000 - now;
+            if (ahead < -250) { clockWall = now; clockMach = 0; ahead = 0; }   // fell behind: no rush to catch up
+            if (ahead > 16 || now - chunkWall > 30 || depth > 600) {
+                renderDist = depth = 0;
+                renderUpdate(send);
+                setTimeout(() => {
+                    chunkWall = performance.now();
+                    renderMoves(id, moves, send, index + 1, per);
+                }, Math.max(0, Math.min(1000, ahead)));
+                return;
+            }
+            continue;
+        }
         // pause renderer at specified offsets
         if ((renderSpeed && renderDist >= renderSpeed) || (depth > 600)) {
             renderDist = depth = 0;

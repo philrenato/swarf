@@ -388,7 +388,7 @@ function toggleTrans(ev,bool) {
 
 function step() {
     updateSpeed();
-    client.animate({speed, steps: 1}, handleGridUpdate);
+    client.animate({speed, times: simTimes(), steps: 1}, handleGridUpdate);
 }
 
 function play(opts) {
@@ -400,21 +400,16 @@ function play(opts) {
     }
     client.animate({
         speed,
+        times: simTimes(),
         steps: steps || Infinity,
         pause: pauseFor(speed)
     }, handleGridUpdate);
 }
 
+// swarf: Kiri's fast-forward stepped a hidden speed, saved per computer, that the bar never showed;
+// the bar's speed chips replace it, and the button (hidden) only plays
 function fast(opts) {
-    const { steps } = opts;
-    updateSpeed(1);
-    button.play.style.display = 'none';
-    button.pause.style.display = '';
-    client.animate({
-        speed,
-        steps: steps || Infinity,
-        pause: pauseFor(speed)
-    }, handleGridUpdate);
+    play(opts || {});
 }
 
 function pause() {
@@ -442,32 +437,31 @@ function pauseFor(mul) {
 // swarf: when the user sets a custom speed via the sim bar button,
 // push the new speed+pause to the worker without waiting for a cycle click.
 if (typeof window !== 'undefined') {
+    // a new speed while it plays takes over at once; while paused it waits for play (it used to start
+    // the cut behind a play button that still said play)
     window.addEventListener('swarf.speed.custom', () => {
         try {
-            const v = window.__swarfCustomSpeed;
-            if (!Number.isFinite(v) || v <= 0) return;
-            client.animate({ speed: v, steps: Infinity, pause: pauseFor(v) }, () => {});
+            updateSpeed();
+            const playing = button.pause && button.pause.style.display !== 'none';
+            if (playing) client.animate({ speed, times: simTimes(), steps: Infinity, pause: pauseFor(speed) }, () => {});
         } catch (e) {}
     });
 }
 
-function updateSpeed(inc = 0) {
-    // swarf: any user click on a speed cycle clears any custom override
-    if (inc !== 0) window.__swarfCustomSpeed = null;
-    if (inc === Infinity) {
-        speedIndex = speedMax;
-    } else if (inc > 0) {
-        speedIndex = (speedIndex + inc) % speedValues.length;
-    }
-    api.local.set('cam.anim.speed', speedIndex);
-    // honor user-typed custom multiplier from the simulate bar
-    if (typeof window.__swarfCustomSpeed === 'number' && window.__swarfCustomSpeed > 0) {
-        speed = window.__swarfCustomSpeed;
-        label.speed.value = `${window.__swarfCustomSpeed}×`;
-    } else {
-        speed = speedValues[speedIndex];
-        label.speed.value = speedNames[speedIndex];
-    }
+// swarf: simulate's speed is times the real cut on the machine (10 = a 10 minute cut plays in one),
+// Infinity = as fast as this computer draws. The bar's chips set window.__swarfSimTimes (saved);
+// __swarfCustomSpeed, when a script sets it, wins (the probes)
+function simTimes() {
+    const c = window.__swarfCustomSpeed;
+    if (typeof c === 'number' && c > 0) return c;
+    const v = window.__swarfSimTimes;
+    return v === Infinity || (typeof v === 'number' && v > 0) ? v : 50;
+}
+
+function updateSpeed() {
+    const t = simTimes();
+    speed = 1;   // the worker plays while speed > 0; times sets the pace
+    if (label.speed) label.speed.value = Number.isFinite(t) ? `${t}×` : 'max';
 }
 
 function replay() {

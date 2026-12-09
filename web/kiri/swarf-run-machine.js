@@ -132,7 +132,9 @@
         const dt = Math.min(0.1, (t - last) / 1000);
         last = t;
         if (this.state.paused && !(this.queue[0] && this.queue[0].park)) { this.raf = requestAnimationFrame(step); return; }
-        let budget = dt * (this.timeScale || 1);
+        // the simulated speed speeds up the program only: a jog, the z plate or a raise moves at the
+        // machine's own speed, so a held jog stops where you let go (at 10x it ran 10 times as far, 12-09)
+        let budget = dt;
         const pos = { ...this.state.pos };
         let line = this.state.line;
         while (budget > 0 && this.queue.length) {
@@ -140,7 +142,8 @@
           // paused: only a raise (or its way back) moves, and the job waits behind it
           if (this.state.paused && !q.park) break;
           const d = Math.hypot(q.x - pos.x, q.y - pos.y, q.z - pos.z);
-          const ov = this.state.running && !q.park ? (this.state.override || 100) / 100 : 1;   // the feed override scales the program, never a jog
+          const prog = this.state.running && !q.park;
+          const ov = prog ? (this.state.override || 100) / 100 * (this.timeScale || 1) : 1;   // the feed override and the simulated speed scale the program, never a jog
           const can = q.speed * ov * budget;
           if (can >= d) {
             pos.x = q.x; pos.y = q.y; pos.z = q.z;

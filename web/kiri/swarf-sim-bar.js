@@ -15,7 +15,14 @@
     const chipsSaved = localStorage.getItem('swarf.chips');
     window.__swarfChipsVisible = chipsSaved === '1';
   } catch (e) { window.__swarfChipsVisible = false; }
-  window.__swarfCustomSpeed = null; // null = use built-in cycle
+  window.__swarfCustomSpeed = null; // a script's own speed (times the real cut); null = the chips'
+  // simulate's speed, times the real cut on the machine; saved on this computer, always shown lit
+  const TIMES_KEY = 'swarf.sim.times';
+  const SIM_TIMES = [1, 10, 50, 200, Infinity];
+  try {
+    const v = localStorage.getItem(TIMES_KEY);
+    window.__swarfSimTimes = v === 'max' ? Infinity : (SIM_TIMES.includes(+v) ? +v : 50);
+  } catch (e) { window.__swarfSimTimes = 50; }
 
   // __swarfLightstream: the bit's red ribbon trail (default on)
   const LS_KEY = 'swarf.lightstream';
@@ -107,47 +114,52 @@
     bar.appendChild(makeToggle('chips'));
     bar.appendChild(makeToggle('lightstream'));
 
-    // ── editable speed field ──
-    // the speed label: the readonly <input size="3"> after the "toggle speed" button
+    // ── speed: times the real cut (12-09) ──
+    // Kiri's speed was a distance per frame: "x1" played a minute's cut in 1 s on one job and in 10 on
+    // another, its fast-forward stepped a hidden speed saved per computer, and the box beside it said
+    // something else. Now one row of chips, each times the real cut on the machine, and the one lit is
+    // the one playing.
     const speedBtn = bar.querySelector('button[title="toggle speed"]');
     const speedLabelEl = speedBtn
       ? speedBtn.nextElementSibling
       : bar.querySelector('input[readonly][size="3"]');
+    if (speedBtn) speedBtn.style.display = 'none';
     if (speedLabelEl && speedLabelEl.tagName === 'INPUT') {
       speedLabelEl.style.display = 'none';
-      const field = document.createElement('input');
-      field.type = 'number';
-      field.min = '0.5'; field.max = '100'; field.step = '0.5';
-      field.value = String(window.__swarfCustomSpeed || 1);
-      field.className = 'swarf-sim-extra swarf-sim-speedfield';
-      field.style.cssText = 'width:52px; height:26px; padding:0 6px; text-align:right; margin:0 2px;';
-      field.title = 'how fast simulate plays, 0.5 to 100';
-      const commit = () => {
-        let v = parseFloat(field.value);
-        const typed = v;
-        if (!Number.isFinite(v) || v <= 0) v = 1;
-        if (v < 0.5) v = 0.5;
-        if (v > 100) v = 100;
-        // a number held to the ends is said, with the range
-        if (Number.isFinite(typed) && typed !== v) {
-          try { window.kiri.api.show.alert(`Simulate's speed goes from 0.5 to 100: it is set to ${v}.`, 5); } catch (e) { /* no alerts */ }
-        }
-        field.value = String(v);
-        window.__swarfCustomSpeed = v;
-        try { window.dispatchEvent(new CustomEvent('swarf.speed.custom', { detail: v })); } catch (e) {}
-      };
-      field.addEventListener('change', commit);
-      field.addEventListener('keydown', (e) => { if (e.key === 'Enter') field.blur(); });
-      field.addEventListener('click', (e) => e.stopPropagation());
-      speedLabelEl.parentNode.insertBefore(field, speedLabelEl.nextSibling);
-      const sw = document.createElement('span'); sw.className = 'swarf-sim-word'; sw.textContent = 'speed ×';
-      field.before(sw);
-      // what that number means against the clock, measured as it plays (swarf-estimate.js)
+      const row = document.createElement('span');
+      row.className = 'swarf-sim-extra swarf-sim-speeds';
+      row.style.cssText = 'display:inline-flex; gap:4px; align-items:center; margin:0 4px;';
+      const sw = document.createElement('span'); sw.className = 'swarf-sim-word'; sw.textContent = 'speed';
+      sw.title = 'How fast simulate plays, times the real cut on the machine: 10× plays a 10 minute cut in one';
+      row.append(sw);
+      const chips = [];
+      const paint = () => { for (const c of chips) { const on = c.times === window.__swarfSimTimes; c.classList.toggle('swarf-toggle-on', on); c.classList.toggle('swarf-toggle-off', !on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
+      for (const t of SIM_TIMES) {
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'swarf-sim-extra swarf-toggle swarf-sim-times';
+        c.times = t;
+        c.textContent = Number.isFinite(t) ? `${t}×` : 'max';
+        c.title = Number.isFinite(t) ? (t === 1 ? 'as fast as the machine cuts' : `${t} times as fast as the machine cuts`) : 'as fast as this computer can draw it';
+        c.onclick = (e) => {
+          e.stopPropagation();
+          window.__swarfSimTimes = t;
+          window.__swarfCustomSpeed = null;   // a script's speed gives way to a chip
+          try { localStorage.setItem(TIMES_KEY, Number.isFinite(t) ? String(t) : 'max'); } catch (err) {}
+          paint();
+          try { window.dispatchEvent(new CustomEvent('swarf.speed.custom', { detail: t })); } catch (err) {}
+        };
+        chips.push(c); row.append(c);
+      }
+      paint();
+      window.addEventListener('swarf.speed.custom', paint);
+      speedLabelEl.parentNode.insertBefore(row, speedLabelEl.nextSibling);
+      // only when this computer can't keep up (or at max): how fast it really plays (swarf-estimate.js)
       const real = document.createElement('span');
       real.id = 'swarf-sim-real';
       real.className = 'swarf-sim-word swarf-sim-real';
-      real.title = 'How this run compares with the real cut, measured as it plays';
-      field.after(real);
+      real.title = 'How fast it really plays here, against the real cut';
+      row.after(real);
     }
   }
 

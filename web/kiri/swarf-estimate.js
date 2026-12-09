@@ -232,7 +232,12 @@
     const est = current() ? S.est : null, dt = (R.last - R.t0) / 1000, ran = (R.f || 0) - R.f0;
     if (!R.t0 || !est || !(est.seconds > 0) || dt < (R.f >= 0.999 ? 0.05 : 0.4) || ran <= 0) return;
     const x = ran * est.seconds / dt, e = document.getElementById('swarf-sim-real');
-    if (e) { e.textContent = `about ${x < 10 ? +x.toFixed(1) : Math.round(x)}× real time`; e.dataset.times = x.toFixed(2); }
+    if (!e) return;
+    e.dataset.times = x.toFixed(2);
+    // the lit chip says the speed; words only when it plays slower than asked, or at max
+    const want = typeof window.__swarfCustomSpeed === 'number' && window.__swarfCustomSpeed > 0 ? window.__swarfCustomSpeed : window.__swarfSimTimes;
+    const n = x < 10 ? +x.toFixed(1) : Math.round(x);
+    e.textContent = !Number.isFinite(want) ? `about ${n}×` : (x < want * 0.8 ? `only ${n}× on this computer` : '');
   }
   window.addEventListener('swarf.speed.custom', () => { R.t0 = 0; });
 
