@@ -424,13 +424,17 @@
   // op), so this is a settings write, not an op write. Shallow angles for
   // metal, steep for foam: a hard material wants the tool to walk down into
   // the cut rather than drill in on a flute that may not cut at center.
+  // swarf 12-08: the materials file can arrive before Kiri's settings exist (Edge on the shop's Windows
+  // laptop, every time): the ramp was skipped and never put back, so a hard wood part ramped in at Kiri's
+  // 10 degrees instead of 5. It waits for the settings now, and goes on again once they have loaded.
+  let rampTries = 0;
   function applyRamp() {
     if (!current || !current.ramp) return;
     const api = window.kiri && window.kiri.api;
-    if (!api || !api.conf) return;
-    const settings = api.conf.get();
+    const settings = api && api.conf && api.conf.get();
     const proc = settings && settings.process;
-    if (!proc) return;
+    if (!proc) { if (rampTries++ < 150) setTimeout(applyRamp, 200); return; }
+    rampTries = 0;
     const ease = current.ramp.ease !== false;
     const angle = current.ramp.angle;
     if (proc.camEaseDown === ease && proc.camEaseAngle === angle) return;
@@ -1311,6 +1315,9 @@
             try { window.kiri.api.event.on('device.selected', () => setTimeout(machineChanged, 50)); } catch (e) {}
             try { window.kiri.api.event.on('device.select', () => setTimeout(machineChanged, 50)); } catch (e) {}
             machineChanged();
+            applyRamp();
+            // Kiri's own settings land after this on a slow start: the material's ramp once more on top of them
+            try { let once = false; window.kiri.api.event.on('settings.load', () => { if (!once) { once = true; setTimeout(applyRamp, 0); } }); } catch (e) {}
             applyToStock();
             injectDropdown();
             // keep trying in case camops renders late
