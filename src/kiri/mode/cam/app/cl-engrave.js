@@ -36,10 +36,10 @@ function bitOf(t) {
 const toolsOf = () => (api.conf.get().tools || []);
 const toolFor = rec => toolsOf().find(t => t.id === rec.tool);
 
-/** the library's V-bit for a new engrave step, or null (the step keeps the default bit) */
+/** the library's V-bit for a new engrave step: the 60° one, else the nearest to 60° (Phil 12-09), or null */
 export function defaultVBit() {
     const vs = toolsOf().filter(t => t.type === 'tapermill' && bitOf(t));
-    return vs.length ? vs.sort((a, b) => bitOf(a).angle - bitOf(b).angle)[0] : null;
+    return vs.length ? vs.sort((a, b) => Math.abs(bitOf(a).angle - 60) - Math.abs(bitOf(b).angle - 60) || bitOf(a).angle - bitOf(b).angle)[0] : null;
 }
 
 /** how many faces a step has picked, on how many parts */
@@ -58,7 +58,9 @@ export function pickFaces(rec, onchange) {
     rec.surfaces = rec.surfaces || {};
     const radians = (rec.follow ?? api.conf.get().controller.edgeangle ?? 10) * DEG2RAD;
     picking = { rec, onchange };
-    alert = api.show.alert('click a face on the part to engrave it, click it again to drop it; Esc or done picking when finished');
+    alert = api.show.alert(rec.type === 'pocket'
+        ? 'click the floor of a recess on the part: the pocket clears down to it. Click it again to drop it; Esc or done picking when finished'
+        : 'click a face on the part to engrave it, click it again to drop it; Esc or done picking when finished');
     CAM.surface_prep((env.currentIndex || 0) * 180 / Math.PI, () => {
         if (!picking || picking.rec !== rec) return;
         // the faces already picked, lit again

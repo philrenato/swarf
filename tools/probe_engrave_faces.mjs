@@ -40,9 +40,9 @@ try {
     q([...o[3], 0], [...o[2], 0], [...o[1], 0], [...o[0], 0]);
     const w = window.kiri.api.new.widget(); w.loadVertices(new Float32Array(v)); window.kiri.api.platform.add(w);
   }); await wait(1200);
-  // a 90° V-bit in the library (a student's ShopBot has one; the default library may not)
+  // a 60° V-bit in the library is the default (Phil 12-09); without one, a 90° is added and taken
   const vid = await page.evaluate(() => {
-    const s = window.kiri.api.conf.get(), have = s.tools.find(t => t.type === 'tapermill');
+    const s = window.kiri.api.conf.get(), have = s.tools.find(t => t.type === 'tapermill' && Math.abs(t.taper_angle - 30) < 0.01);
     if (have) return have.id;
     const id = Math.max(...s.tools.map(t => t.id)) + 1;
     s.tools.push({ id, number: id, type: 'tapermill', name: 'V 90 1/2in', metric: false, shaft_diam: 0.5, shaft_len: 1, flute_diam: 0.5, flute_len: 0.5, taper_tip: 0, taper_angle: 45 });

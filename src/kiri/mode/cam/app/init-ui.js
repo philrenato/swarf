@@ -211,6 +211,9 @@ const opAddPocket = () => {
     let rec = env.popOp.pocket.new();
     rec.surfaces = { /* widget.id: [ faces... ] */ };
     opAdd(rec);
+    // a part with a recess: straight into picking its floor, as engrave does (a flat part gets the tex route instead)
+    if (!pocketRoute(rec)) pickFaces(rec, () => setTimeout(paintStepLines, 0));
+    setTimeout(paintStepLines, 0);
 };
 
 // swarf: engrave (cl-engrave.js): the library's V-bit if it has one, then straight into picking faces
@@ -1576,7 +1579,10 @@ function stepLine(rec) {
         const c = drillCount(rec);
         if (c) bits.push(c.n ? `${c.n} hole${c.n === 1 ? '' : 's'}${c.deep > 0 ? `, ${len(c.deep)} deep` : ''}` : 'no hole this bit fits');
     }
-    if (rec.type === 'pocket') bits.push('down to the floor you pick');
+    if (rec.type === 'pocket') {
+        const p = engravePicked(rec);
+        bits.push(p.faces ? `clears down to the picked floor${p.faces === 1 ? '' : 's'}${p.parts > 1 ? ` on ${p.parts} parts` : ''}` : 'pick the floor of a recess: it clears down to it');
+    }
     if (rec.type === 'engrave') {
         const p = engravePicked(rec), t = (api.conf.get().tools || []).find(t => t.id === rec.tool);
         bits.push(p.faces ? `${p.faces} face${p.faces === 1 ? '' : 's'}${p.parts > 1 ? ` on ${p.parts} parts` : ''}` : 'no faces picked yet');
@@ -1627,7 +1633,8 @@ function paintStepLines() {
         } else if (!(rec && rec.swarfAdded) && note) note.remove();
         // engrave: its faces are picked on the part (cl-engrave.js); the button says whether picking is on
         const eg = card.querySelector('.swarf-op-engrave');
-        if (rec && rec.type === 'engrave') {
+        // a pocket picks its floor the same way (Phil 12-09: the card said "the floor you pick" with no way to pick)
+        if (rec && (rec.type === 'engrave' || (rec.type === 'pocket' && !pocketRoute(rec)))) {
             let box = eg;
             if (!box) {
                 box = document.createElement('div');
@@ -1637,15 +1644,16 @@ function paintStepLines() {
                 for (const ev of ['mousedown', 'click']) go.addEventListener(ev, e => e.stopPropagation());
                 go.addEventListener('click', () => {
                     const cur = (env.current?.process?.ops || [])[el.dataset.step];
-                    if (cur && cur.type === 'engrave') pickFaces(cur, () => setTimeout(paintStepLines, 0));
+                    if (cur && (cur.type === 'engrave' || cur.type === 'pocket')) pickFaces(cur, () => setTimeout(paintStepLines, 0));
                 });
                 box.appendChild(go);
                 el.after(box);
             }
             const go = box.querySelector('button'), on = engravePicking(rec), n = engravePicked(rec).faces;
-            const say = on ? 'done picking' : n ? 'change faces' : 'pick faces';
+            const pk = rec.type === 'pocket';
+            const say = on ? 'done picking' : n ? (pk ? 'change floor' : 'change faces') : (pk ? 'pick floor' : 'pick faces');
             if (go.textContent !== say) go.textContent = say;
-            go.title = on ? 'stop picking faces (Esc)' : 'click faces on the part to engrave them; click one again to drop it';
+            go.title = on ? 'stop picking (Esc)' : pk ? 'click the floor of a recess on the part; the pocket clears down to it' : 'click faces on the part to engrave them; click one again to drop it';
             go.classList.toggle('editing', on);
         } else if (eg) eg.remove();
         if (want && !was) {

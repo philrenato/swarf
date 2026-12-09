@@ -24,7 +24,7 @@ try {
   await page.evaluate(() => window.kiri.api.devices.select('ShopBot.Basic')); await wait(800);
   const fresh = () => page.evaluate(() => { const a = window.kiri.api, s = a.conf.get(); a.platform.clear(); s.process.ops = []; a.conf.save(); a.event.emit('cam.op.render'); }).then(() => wait(500));
   const addStep = type => page.evaluate(type => { [...document.querySelectorAll('#op-add-list > div')].find(d => d.textContent.trim() === type).click(); }, type).then(() => wait(700));
-  const route = () => page.evaluate(() => { const b = document.querySelector('#oplist .swarf-op-route'), g = b && b.querySelector('button'); return b && { say: b.firstChild.textContent, word: g && g.textContent, tip: g && g.title, seen: !!(g && g.offsetParent) }; });
+  const route = () => page.evaluate(() => { const b = document.querySelector('#oplist .swarf-op-route:not(.swarf-op-engrave)'), g = b && b.querySelector('button'); return b && { say: b.firstChild.textContent, word: g && g.textContent, tip: g && g.title, seen: !!(g && g.offsetParent) }; });
   const titles = () => page.evaluate(() => window.__swarfConcernsNow().map(c => c.title));
   const NOTHING = 'a pocket has nothing to clear';
 
@@ -90,6 +90,13 @@ try {
   }); await wait(1200);
   await addStep('pocket');
   check(!(await route()), 'a part with a recess: no sentence');
+  // its floor is picked on the part, as engrave's faces are: the card's button, and picking on at once (Phil 12-09)
+  const pick = await page.evaluate(() => { const b = document.querySelector('#oplist .swarf-op-engrave button'), o = window.kiri.api.conf.get().process.ops.find(o => o.type === 'pocket');
+    return { word: b && b.textContent, picking: !!(o && window.__swarfEngrave && window.__swarfEngrave.isPicking(o)) }; });
+  check(pick.word === 'done picking' && pick.picking, `a part with a recess: picking its floor starts, the card's button says so (${JSON.stringify(pick)})`);
+  await page.keyboard.press('Escape'); await wait(400);
+  const word2 = await page.evaluate(() => document.querySelector('#oplist .swarf-op-engrave button')?.textContent);
+  check(word2 === 'pick floor', `after Esc the button says pick floor (${word2})`);
   check((await titles()).includes(NOTHING), 'and the concern still says so until a floor is picked');
   // a floor picked: the concern goes
   await page.evaluate(() => { const a = window.kiri.api, w = a.widgets.all()[0], o = a.conf.get().process.ops.find(o => o.type === 'pocket'); o.surfaces = { [w.id]: [0] }; a.conf.save(); }); await wait(400);

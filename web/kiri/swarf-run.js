@@ -180,9 +180,9 @@
 #swarf-run .sr-airspeed input { flex: 1; min-width: 120px; accent-color: var(--swarf-accent, #d02020); }
 #swarf-run .sr-bedmap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; pointer-events: auto; }
 #swarf-run .sr-bedmap svg { width: 64px; height: auto; display: block; }
-#swarf-run .sr-bedmap rect { fill: none; stroke: currentColor; stroke-width: 1.6; opacity: .75; }
+#swarf-run .sr-bedmap path.rim { stroke-width: 1.6; opacity: .6; }
 #swarf-run .sr-bedmap circle { fill: currentColor; }
-#swarf-run .sr-bedmap path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+#swarf-run .sr-bedmap path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
 #swarf-run .sr-bedmap text { font: 600 8px system-ui, sans-serif; fill: currentColor; }
 #swarf-run .sr-bedmap small { font-size: 11px; line-height: 1; }
 .sr-keyrow .sr-keys { flex: 1; }
@@ -321,7 +321,10 @@ body.swarf-run-open { filter: none !important; }
 .sr-top .sr-step .n { width: 18px; height: 18px; font-size: 11px; }
 .sr-top .sr-say { flex: 1; padding: 0; min-height: 2.7em; font-size: 14px; line-height: 1.35; }  /* two lines kept: a long sentence never moves the page */
 .sr-jog h3.sr-jh { display: flex; align-items: center; gap: 10px; }
-.sr-jh .sr-conn { margin-left: auto; text-transform: none; letter-spacing: .02em; font-weight: 400; font-size: 12px; }
+.sr-jh .sr-conn { margin-left: auto; text-transform: none; letter-spacing: .02em; font-weight: 400; font-size: 12px; min-width: 0; flex-wrap: nowrap; }
+.sr-jog h3.sr-jh { flex-wrap: nowrap; white-space: nowrap; }
+.sr-jh .sr-conn > span:not(.sr-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-jh .sr-conn button { flex: none; white-space: nowrap; }
 .sr-jh .sr-conn button { padding: 2px 10px; font-size: 12px; }
 .sr-vtools button.on { background: rgb(31,48,66) !important; border-color: #8fb0d0 !important; }
 .sr-veil { position: absolute; inset: 0; z-index: 9; display: none; place-items: center; background: rgba(20,18,17,.72); backdrop-filter: grayscale(1) blur(1px); }
@@ -743,8 +746,9 @@ body.swarf-run-open { filter: none !important; }
       h('div', { class: 'sr-zrow' },
         el.zxyBtn = h('button', { text: 'zero x y', title: 'This spot becomes X 0, Y 0', onclick: () => doZero('xy') }),
         el.zzBtn = h('button', { text: 'zero z', title: 'This height becomes Z 0', onclick: () => doZero('z') }),
-        el.plateBtn = h('button', { text: 'z plate', title: 'Zero Z with the touch plate: a short guide', onclick: plateWizard })),
-      el.keepZero = h('button', { class: 'sr-keepzero', text: '', onclick: keepZero }));
+        el.plateBtn = h('button', { text: 'z plate', title: 'Zero Z with the touch plate: a short guide', onclick: plateWizard })));
+    // offered after a reconnect or a new file: below the pad, so its coming and going never moves the jog buttons (Phil 12-09)
+    el.keepZero = h('button', { class: 'sr-keepzero', text: '', onclick: keepZero });
     el.modes = h('div', { class: 'sr-modes sr-steprow' });
     el.speeds = h('div', { class: 'sr-modes' });
     rateRows();
@@ -774,7 +778,8 @@ body.swarf-run-open { filter: none !important; }
     // the router by hand, to test it: asks before it starts, red while on, one press stops it
     // the bed seen from the front, 8 x 4 like the ShopBot's: which way X and Y run
     const bed = h('div', { class: 'sr-bedmap', title: 'The bed from the front; the dot is the front-left corner' });
-    bed.innerHTML = '<svg viewBox="0 0 84 46" aria-hidden="true"><rect x="2" y="2" width="80" height="40" rx="3"/><circle cx="6" cy="38" r="2.6"/><path d="M14 38H34M30 35l4 3-4 3M6 30V12M3 16l3-4 3 4"/><text x="38" y="41">X</text><text x="9" y="11">Y</text></svg><small>front</small>';
+    // the bed's outline, its front-left corner made of the dot and the X and Y arrows (Phil 12-09: simpler)
+    bed.innerHTML = '<svg viewBox="0 0 84 44" aria-hidden="true"><path class="rim" d="M42 39H79Q82 39 82 36V5Q82 2 79 2H7Q4 2 4 5V8"/><circle cx="4" cy="39" r="2.8"/><path d="M4 39H36M32 36l4 3-4 3M4 39V13M1 17l3-4 3 4"/><text x="31" y="33">X</text><text x="8" y="19">Y</text></svg><small>front</small>';
     bed.style.gridColumn = 2; bed.style.gridRow = 2;
     pad.append(bed);
     // (out of the jog grid, small, in the corner, so a jog press never lands on it)
@@ -782,6 +787,7 @@ body.swarf-run-open { filter: none !important; }
     el.jog.append(pad,
       h('div', { class: 'sr-keyrow' }, el.routerBtn,
         el.keys = h('div', { class: 'sr-keys', text: '← → ↑ ↓  X Y   ·   fn ↑ ↓  Z   ·   space stops' })),
+      el.keepZero,
       h('div', { class: 'sr-goto' },
         el.homeBtn = h('button', { text: 'home', title: 'Run to the home sensors', onclick: () => isGrbl()
           ? aboutToMove({ title: 'The MR-1 is about to home', text: 'It runs to its switches by itself: up first, then to its home corner. It can take a minute. Nothing else moves until it is done.', go: 'home', run: homeGrbl })
@@ -3158,7 +3164,10 @@ body.swarf-run-open { filter: none !important; }
     const sim = st.kind === 'sim';
     el.conn.className = 'sr-conn ' + (sim ? 'sim' : st.connected ? 'live' : '');
     const what = st.running ? (st.paused ? 'paused' : (S.job === 'trace' || S.job === 'air') ? 'test run' : 'cutting') : st.moving ? 'moving' : 'idle';
-    el.connText.textContent = sim ? `simulator · ${what}` : st.connected ? `connected · ${what}${st.spindle ? (isGrbl() ? ' · spindle on' : ' · router on') : ''}` : 'not connected';
+    // short, one line: the green dot says connected, the words say what it is doing (the jog heading never grows)
+    const on = st.spindle ? (isGrbl() ? ' · spindle on' : ' · router on') : '';
+    el.connText.textContent = sim ? `sim · ${what}` : st.connected ? `${what}${on}` : 'not connected';
+    el.connText.title = sim ? `simulator · ${what}` : st.connected ? `connected · ${what}${on}` : 'not connected';
     el.target.textContent = sim ? 'practice simulator' : st.connected ? (isGrbl() ? 'MR-1' : 'ShopBot') : 'no machine';
     el.target.className = 'sr-target ' + (sim ? 'sim' : st.connected ? 'live' : 'off');
     el.conn.title = sim ? `The simulator, not the machine: plug in the ${isMR1() ? 'MR-1' : 'ShopBot'}, press connect` : '';
