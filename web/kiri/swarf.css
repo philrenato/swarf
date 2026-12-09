@@ -2787,3 +2787,7 @@ body:has(#layer-animate:not(.hide)) #swarf-right-rail .set2-group > .set-header 
 #swarf-draw.sd-tex .sd-card .tx-picrow { display: grid !important; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 #swarf-draw.sd-tex .tx-picbtns { display: flex; flex-direction: column; gap: 3px; }
 #swarf-draw.sd-tex .tx-picbtns button { width: 100%; }
+
+/* simulate speed chips (12-09): the lit one, no skin */
+html:not([data-skin]) #layer-animate button.swarf-sim-times.on { background: #7e0e0e !important; color: #fff !important; }
+#layer-animate button.swarf-sim-times { text-transform: none !important; letter-spacing: 0 !important; }

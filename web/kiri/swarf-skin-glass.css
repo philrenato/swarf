@@ -392,3 +392,6 @@ html[data-skin="glass"] #swarf-run .sr-card > .row:last-child { background: rgba
 /* a step's edit pill is a pill: outlined until its step is open, then the graphite jelly */
 html[data-skin="glass"] #oplist .draggable .swarf-op-chevron { border-radius: 999px !important; padding: 2px 9px !important; }
 html[data-skin="glass"] #swarf-run .sr-card.swarf-more > .row:last-child::before { color: #7a4f00 !important; }
+
+/* simulate speed chips (12-09): the lit one; inside the bar the id rules would win over .swarf-toggle-on */
+html[data-skin="glass"][data-skin] #layer-animate button.swarf-sim-times.on { background: var(--g-aqua) !important; color: #fff !important; border-color: #2c2e32 !important; text-shadow: none !important; }

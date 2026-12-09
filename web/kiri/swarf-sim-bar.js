@@ -126,14 +126,14 @@
     if (speedBtn) speedBtn.style.display = 'none';
     if (speedLabelEl && speedLabelEl.tagName === 'INPUT') {
       speedLabelEl.style.display = 'none';
-      const row = document.createElement('span');
-      row.className = 'swarf-sim-extra swarf-sim-speeds';
-      row.style.cssText = 'display:inline-flex; gap:4px; align-items:center; margin:0 4px;';
+      // the chips sit straight in the bar, as lightstreams and machine do: the skins' toggle looks are
+      // written for the bar's own buttons (inside a wrapper, the second chip took the play button's look)
+      const row = document.createDocumentFragment();
       const sw = document.createElement('span'); sw.className = 'swarf-sim-word'; sw.textContent = 'speed';
       sw.title = 'Times the real cut: 10× plays 10 minutes in one';
       row.append(sw);
       const chips = [];
-      const paint = () => { for (const c of chips) { const on = c.times === window.__swarfSimTimes; c.classList.toggle('swarf-toggle-on', on); c.classList.toggle('swarf-toggle-off', !on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
+      const paint = () => { for (const c of chips) { const on = c.times === window.__swarfSimTimes; c.classList.toggle('swarf-toggle-on', on); c.classList.toggle('on', on); c.classList.toggle('swarf-toggle-off', !on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); } };
       for (const t of SIM_TIMES) {
         const c = document.createElement('button');
         c.type = 'button';
@@ -151,6 +151,7 @@
         };
         chips.push(c); row.append(c);
       }
+      const lastChip = chips[chips.length - 1];
       paint();
       window.addEventListener('swarf.speed.custom', paint);
       speedLabelEl.parentNode.insertBefore(row, speedLabelEl.nextSibling);
@@ -159,7 +160,7 @@
       real.id = 'swarf-sim-real';
       real.className = 'swarf-sim-word swarf-sim-real';
       real.title = 'How fast it really plays here, against the real cut';
-      row.after(real);
+      lastChip.after(real);
     }
   }
 
