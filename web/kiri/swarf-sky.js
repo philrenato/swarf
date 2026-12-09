@@ -91,7 +91,7 @@
 
     // swarf: the ShopBot's rapids travel 5 mm (0.2 in, VCarve's usual safe Z) above the board,
     // not Kiri's 1 mm (1 mm raises a concern on a default setup). Raised on load and
-    // whenever the ShopBot is picked, only when under 3 mm, and said once.
+    // whenever the ShopBot is picked, only when under 3 mm. Silent: no one-time notices (Phil).
     try {
       const raise = () => {
         const s = api.conf && api.conf.get && api.conf.get();
@@ -101,10 +101,6 @@
         try { api.conf.update_fields && api.conf.update_fields(); } catch (e) {}
         if (api.conf.save) api.conf.save();
         try { api.event.emit('cam.op.render'); } catch (e) {}
-        if (!localStorage.getItem('swarf.083.zclear-said')) {
-          localStorage.setItem('swarf.083.zclear-said', '1');
-          setTimeout(() => { try { api.show.alert('the ShopBot now moves between cuts 5 mm (0.2 in) above the board: clear of screws and clamps. limits › z clearance changes it', 8); } catch (e) {} }, 1500);
-        }
       };
       raise();
       api.event.on('device.selected', () => setTimeout(raise, 0));

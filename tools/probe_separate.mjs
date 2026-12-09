@@ -94,7 +94,7 @@ try {
   let p0 = await parts();
   check(p0.length === 1, `the STL comes in as one part (${p0.length})`);
   const said0 = await page.evaluate(() => window.__said.join(' | '));
-  check(/holds 4 separate solids/.test(said0) && /separate the parts/.test(said0), `the import says it holds 4 solids and how to separate them (${said0.slice(0, 160)})`);
+  check(!/separate solids/.test(said0), `the import says nothing about solids (${said0.slice(0, 160)})`);
   await top();
   let at = await screenOf(0);
   await rightClick(at.x, at.y);

@@ -3,9 +3,9 @@
 //   - a 120 x 80 x 20 box with swarf in inches: read as mm (as inches it would be 3 m across)
 //   - a 2 x 3 x 0.75 box with swarf in mm: read as inches (as mm it is under 1 mm thick)
 //   - the card switches the reading (x 25.4), undo puts it back
-//   - when both readings fit the card says it is a guess and asks: done is off and Esc, the close box
-//     and another modal leave the card up until a reading is pressed (the shown one counts)
-//   - a sure file asks nothing; a mixed drop asks only for its unsure files; undo still steps back
+//   - when both readings fit the card says it is a guess, and the guess counts: done is on at once,
+//     done or Esc imports with it (Phil 12-09: no clicking the default to be let through)
+//   - nothing is marked "pick one"; pressing another reading still switches; undo still steps back
 //   - several files: each its own size and switch
 //   SHOTS=dir saves the asking card before and after the pick
 //   - a file name with < > " ' & is text on the card and in objects, through the real file input too
@@ -65,7 +65,7 @@ try {
   check(JSON.stringify(await size()) === '[50.8,76.2,19.05]', `mm set, a 2 x 3 x 0.75 box comes in as inches (${await size()})`);
   check(/came in as inches/.test(await card()), 'the card says it came in as inches');
   // as mm it is on the bed but under 6 mm: still a guess, so it asks too
-  check((await doneOff()) === true && /pick one/.test(await card()), 'inches over a tiny mm reading: a guess, asked');
+  check((await doneOff()) === false && !/pick one/.test(await card()), 'inches over a tiny mm reading: a guess, done on at once');
   await page.evaluate(() => document.querySelector('.swarf-stl-units input[value="in"]').click());
   await wait(500);
   check((await doneOff()) === false && JSON.stringify(await size()) === '[50.8,76.2,19.05]', `the shown inches pressed: done on, size kept (${await size()})`);
@@ -75,36 +75,23 @@ try {
   // both fit: a guess, said so, and asked
   await load(box(6, 4, 1), 'both.stl');
   check(/a guess/.test(await card()) && /units switch/.test(await card()), `both fit: the card says it is a guess ("${(await card()).replace(/\s+/g, ' ').slice(0, 160)}")`);
-  check(/which units\?/.test(await card()) && /pick one/.test(await card()), 'both fit: the card asks which units');
-  check((await doneOff()) === true && JSON.stringify(await asks()) === '[true]', 'unsure: done is off until a pick');
-  check(JSON.stringify(await size()) === '[6,4,1]', `unsure: the part is in at the switch's reading meanwhile (${await size()})`);
-  await shot('stl-unsure-before.png');
+  check(/which units\?/.test(await card()) && !/pick one/.test(await card()), 'both fit: the card asks which units, nothing marked to pick');
+  check((await doneOff()) === false && JSON.stringify(await asks()) === '[false]', 'unsure: done is on at once, at the guess');
+  check(JSON.stringify(await size()) === '[6,4,1]', `unsure: the part is in at the switch's reading (${await size()})`);
+  await shot('stl-unsure.png');
+  // the radio of the guess is ticked, so it reads as chosen
+  check(await page.evaluate(() => document.querySelector('.swarf-stl-units input[value="mm"]').checked), 'unsure: the guess is the ticked reading');
+  await closeCard();
+  check(!(await up()) && JSON.stringify(await size()) === '[6,4,1]', `unsure: done with no click imports at the guess (${await size()})`);
+  // Esc does the same
+  await load(box(6, 4, 1), 'both-esc.stl');
   await page.keyboard.press('Escape');
   await wait(500);
-  check(await up(), 'unsure: Esc leaves the card up');
-  await page.evaluate(() => document.getElementById('mod-x')?.click());
-  await wait(500);
-  check(await up(), 'unsure: the close box leaves the card up');
-  await page.evaluate(() => window.kiri.api.modal.hide());
-  await wait(500);
-  check(await up(), 'unsure: a hide from code leaves the card up');
-  await page.evaluate(() => window.kiri.api.modal.show('prefs'));
-  await wait(500);
-  check(await up() && await page.evaluate(() => !window.kiri.api.modal.is('prefs')), 'unsure: another modal does not replace the card');
-  await closeCard();
-  check(await up(), 'unsure: done pressed while off does nothing');
-  // the reading shown counts once pressed (a real click on its label)
-  { const lab = await page.$('.swarf-stl-units input[value="mm"]'); const bb = await lab.boundingBox(); await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
-  await wait(500);
-  check((await doneOff()) === false && JSON.stringify(await asks()) === '[false]', 'the shown reading pressed: picked, done on');
-  check(JSON.stringify(await size()) === '[6,4,1]', `picking the shown reading keeps the size (${await size()})`);
-  await shot('stl-unsure-after.png');
-  await closeCard();
-  check(!(await up()), 'picked: done closes the card');
+  check(!(await up()) && JSON.stringify(await size()) === '[6,4,1]', `unsure: Esc imports at the guess too (${await size()})`);
 
   // unsure, the other reading picked: scaled, done on, and undo steps back after the card
   await load(box(6, 4, 1), 'both2.stl');
-  check((await doneOff()) === true, 'unsure again: done off');
+  check((await doneOff()) === false, 'unsure again: done on');
   await page.evaluate(() => document.querySelector('.swarf-stl-units input[value="in"]').click());
   await wait(800);
   check((await doneOff()) === false && JSON.stringify(await size()) === '[152.4,101.6,25.4]', `inches picked: x 25.4, done on (${await size()})`);
@@ -131,12 +118,9 @@ try {
   const per = await page.evaluate(() => [...document.querySelectorAll('.swarf-stl-units .swarf-stl-file')].map(f => ({ name: f.querySelector('h4')?.textContent, text: f.innerText })));
   check(per.length === 2 && per[0].name === 'big.stl' && per[1].name === 'small.stl', `one block per file (${JSON.stringify(per.map(p => p.name))})`);
   check(per.length === 2 && /millimeters: 300 mm × 200 mm/.test(per[0].text) && /millimeters: 6 mm × 4 mm/.test(per[1].text), `each block says its own size (${per.map(p => p.text.replace(/\s+/g, ' ')).join(' | ')})`);
-  check(JSON.stringify(await asks()) === '[false,true]' && (await doneOff()) === true, `mixed drop: only the unsure file asks, done off (${JSON.stringify(await asks())})`);
-  check(!/pick one/.test(per[0].text) && /\? pick one/.test(per[1].text), 'mixed drop: the unsure block is marked "? pick one", the sure one is not');
+  check(JSON.stringify(await asks()) === '[false,false]' && (await doneOff()) === false, `mixed drop: nothing marked, done on (${JSON.stringify(await asks())})`);
+  check(!/pick one/.test(per[0].text + per[1].text), 'mixed drop: no "pick one" marks');
   await shot('stl-mixed-before.png');
-  await page.keyboard.press('Escape');
-  await wait(500);
-  check(await up(), 'mixed drop: Esc leaves the card up');
   const sizesAll = () => page.evaluate(() => window.kiri.api.widgets.all().map(w => { const s = w.getBoundingBox().getSize(new window.THREE.Vector3()); return +s.x.toFixed(2); }).sort((a, b) => a - b));
   const before2 = await sizesAll();
   // a real click on the second file's inches
@@ -145,7 +129,7 @@ try {
   await wait(800);
   const after2 = await sizesAll();
   check(JSON.stringify(before2) === '[6,300]' && JSON.stringify(after2) === '[152.4,300]', `only the second file switched (${before2} → ${after2})`);
-  check((await doneOff()) === false && JSON.stringify(await asks()) === '[false,false]', 'mixed drop: the unsure file picked, done on');
+  check((await doneOff()) === false && JSON.stringify(await asks()) === '[false,false]', 'mixed drop: the other reading pressed, done still on');
   await shot('stl-mixed-after.png');
   await closeCard();
 

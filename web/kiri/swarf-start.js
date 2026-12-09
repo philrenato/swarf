@@ -12,7 +12,9 @@
   function build() {
     card = document.createElement('div');
     card.id = 'swarf-start';
-    const b = (word, title, fn) => { const x = document.createElement('button'); x.textContent = word; x.title = title; x.onclick = fn; return x; };
+    // the hint goes while its button is pressed (the file picker opens under the mouse, so it would float over the next card)
+    const b = (word, title, fn) => { const x = document.createElement('button'); x.textContent = word; x.title = title;
+      x.onclick = () => { x.removeAttribute('title'); fn(); }; x.onmouseleave = () => { x.title = title; }; return x; };
     const row = document.createElement('div'); row.className = 'row';
     row.append(
       b('make a shape', 'a circle, rectangle, ring, polygon, star or slot, with a thickness', () => window.__swarfShape ? window.__swarfShape.open() : $('swarf-step-shape') && $('swarf-step-shape').click()),

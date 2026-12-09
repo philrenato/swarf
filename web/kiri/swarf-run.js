@@ -3072,7 +3072,18 @@ body.swarf-run-open { filter: none !important; }
     return !want || Object.values(b).every(v => v === want);
   }
   async function connectNow(manual) {
-    if (manual && !buildsAgree()) { S.connMsg = 'This page has files from two swarf builds (an update arrived while it loaded). Tap the version stamp in the corner to reload before you run the machine.'; tell(S.connMsg, 'bad'); refresh(); return; }
+    // a page half from one deploy and half from the next must not drive the machine: it saves, reloads once and
+    // comes back to control by itself (Phil 12-09: things just work); only a reload that is still mixed says so
+    if (manual && !buildsAgree()) {
+      let tried = false; try { tried = sessionStorage.getItem('swarf.mixed-reload') === '1'; } catch (e) { }
+      if (!tried) {
+        try { sessionStorage.setItem('swarf.mixed-reload', '1'); sessionStorage.setItem('swarf.open-control', '1'); } catch (e) { }
+        try { window.kiri.api.space.auto_save(); } catch (e) { }
+        setTimeout(() => location.reload(), 300);
+        return;
+      }
+      S.connMsg = 'This page could not load one whole swarf build. Close the tab and open swarf again.'; tell(S.connMsg, 'bad'); refresh(); return;
+    }
     if (isMR1()) return connectGrbl(manual);
     // swarf drives the box itself, over USB (Chrome/Edge). A box this page was allowed before connects by itself; the
     // connect button asks once. Without a box: the simulator.
@@ -3571,6 +3582,11 @@ body.swarf-run-open { filter: none !important; }
     return { moves: mv, frac, name: S.prog ? S.prog.name : '', job: S.job || '' };
   }
   // the Swarf Dial (swarf-dial.js) zeroes through control's own zero and reads units the way control does
+  // back from the reload above: a whole build now, so the mixed mark goes and control opens again
+  try {
+    if (buildsAgree()) sessionStorage.removeItem('swarf.mixed-reload');
+    if (sessionStorage.getItem('swarf.open-control') === '1') { sessionStorage.removeItem('swarf.open-control'); setTimeout(() => { try { open(); } catch (e) { } }, 1500); }
+  } catch (e) { }
   window.__swarfRun = { open, close, forget, loadProgram, card, tell: (t, c) => tell(t, c), state: S, view: () => view, preview: PV,
     zero: axes => doZero(axes), refresh: () => refresh(), inch: () => inch(),
     dialPlate, dialStop, dialJob, dialPause, dialResume, jogSpeed: () => setJogSpeed(),

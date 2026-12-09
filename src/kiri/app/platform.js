@@ -1105,44 +1105,43 @@ function tooBig(list, name) {
 function load_svg(text, name, opt = {}) {
     platform.group();
     const made = load_svg_into([], text, name, opt);
-    flagDoubled(made, text);
     // opt.place: the drawing is in bed millimeters (DRAW), so each part goes where it was drawn
     if (opt.place) for (const w of made) w.move(w.meta.c0[0], w.meta.c0[1], w.track.pos.z, true);
     platform.group_done(!!opt.place);
     return made;
 }
 
-// swarf (KCAD's guidelines): a drawing with an outline drawn twice,
-// or two outlines lying on top of each other, cuts the same place twice or leaves a sliver. Say
-// so when the parts arrive: same size at the same place is a doubled line, a big overlap is two
-// outlines on top of each other.
-function flagDoubled(made, text) {
-    if (!api.show || !api.show.alert) return;
-    // the same shape written twice: under even-odd filling the copies cancel, so look at the
-    // drawing's own elements, not the parts (two equal rectangles make no part at all)
+// swarf: a drawing with a shape drawn twice on top of itself (under even-odd filling the copies cancel,
+// or it cuts twice) comes in with each shape once: the drawing's own duplicate elements are left out
+function svgDropTwice(text) {
     try {
-        const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), seen = new Map();
-        let twice = 0;
-        for (const e of doc.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line')) {
-            const key = e.tagName + '|' + ['d', 'points', 'x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2', 'transform'].map(a => (e.getAttribute(a) || '').replace(/\s+/g, ' ').trim()).join('|');
-            if (seen.has(key)) twice++; else seen.set(key, 1);
+        const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), seen = new Set();
+        if (doc.querySelector('parsererror')) return text;
+        let dropped = 0;
+        for (const e of [...doc.querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line')]) {
+            const key = e.tagName + '|' + [...e.attributes].filter(a => a.name !== 'id').map(a => a.name + '=' + a.value.replace(/\s+/g, ' ').trim()).sort().join('|')
+                + '|' + (e.parentNode && e.parentNode.getAttribute ? (e.parentNode.getAttribute('transform') || '') : '');
+            if (seen.has(key)) { e.remove(); dropped++; } else seen.add(key);
         }
-        if (twice) { api.show.alert(`${twice} shape${twice > 1 ? 's are' : ' is'} drawn twice in this drawing, on top of ${twice > 1 ? 'themselves' : 'itself'}: the copies cancel or cut twice. Delete the extra in your drawing and open it again.`, 12); return; }
-    } catch (e) { /* not parseable here: the parts' own check below */ }
-    if (!made || made.length < 2) return;
-    const box = w => { const g = w.mesh.geometry; g.computeBoundingBox(); const b = g.boundingBox, c = w.meta && w.meta.c0 || [0, 0]; return { x0: c[0] + b.min.x, x1: c[0] + b.max.x, y0: c[1] + b.min.y, y1: c[1] + b.max.y }; };
-    const B = made.map(box);
-    let doubled = 0, over = 0;
-    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
-        const a = B[i], b = B[j];
-        const same = Math.abs(a.x0 - b.x0) < 0.05 && Math.abs(a.x1 - b.x1) < 0.05 && Math.abs(a.y0 - b.y0) < 0.05 && Math.abs(a.y1 - b.y1) < 0.05;
-        if (same) { doubled++; continue; }
-        const ix = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), iy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
-        const small = Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
-        if (ix > 0 && iy > 0 && small > 0 && ix * iy > small * 0.5) over++;
+        return dropped ? new XMLSerializer().serializeToString(doc) : text;
+    } catch (e) { return text; }
+}
+// the same solid twice (one outline drawn twice in different ways): kept once
+function svgDropSameSolids(solids) {
+    if (!Array.isArray(solids) || solids.length < 2) return solids;
+    const sig = v => {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z = 0;
+        for (let i = 0; i < v.length; i += 3) { x0 = Math.min(x0, v[i]); y0 = Math.min(y0, v[i + 1]); x1 = Math.max(x1, v[i]); y1 = Math.max(y1, v[i + 1]); z = Math.max(z, v[i + 2]); }
+        return [v.length, x0, y0, x1, y1, z];
+    };
+    const kept = [], sigs = [];
+    for (const v of solids) {
+        const g = sig(v);
+        if (sigs.some(h => h[0] === g[0] && h.every((x, i) => Math.abs(x - g[i]) < 0.05))) continue;
+        sigs.push(g); kept.push(v);
     }
-    if (doubled) api.show.alert(`${doubled} outline${doubled > 1 ? 's are' : ' is'} drawn twice in this drawing: swarf would cut ${doubled > 1 ? 'them' : 'it'} twice. Delete the extra in your drawing, or here (select it, delete).`, 12);
-    else if (over) api.show.alert(`${over} pair${over > 1 ? 's' : ''} of outlines lie on top of each other: check the drawing; overlapping parts cut into each other.`, 12);
+    if (solids.error) kept.error = solids.error;
+    return kept;
 }
 
 // parts from SVG text into a load group. Each part keeps its own drawing
@@ -1153,7 +1152,9 @@ function flagDoubled(made, text) {
 function load_svg_into(group, text, name, opt = {}) {
     const made = [], boxes = [];
     let ind = 0;
-    const solids = svg_solids(text, opt);
+    // a shape drawn twice, on top of itself, comes in once (Phil 12-09: imports just work, no warnings)
+    text = svgDropTwice(text);
+    const solids = svgDropSameSolids(svg_solids(text, opt));
     if (solids.error) { made.error = solids.error; return made; }
     const big = tooBig(solids, name);
     if (big) { made.error = big; return made; }
@@ -1301,14 +1302,6 @@ function load_files(files, group) {
                 load_dec();
                 stlCardsDue++;
                 setTimeout(() => { stlCardsDue--; stlUnitsCard(sw, name, read); }, 300);
-                // swarf: an STL of several solids arrives as one part: say how to
-                // make each its own (right-click › separate the parts)
-                setTimeout(() => {
-                    try {
-                        const n = api.widgets.all().includes(sw) && sw.meta.vertices / 3 <= 1000000 ? api.selection.pieces(sw).length : 0;
-                        if (n > 1 && !api.selection.uneven(sw)) api.show.alert(`${name} holds ${n} separate solids: right-click it › separate the parts to pick each on its own`, 10);
-                    } catch (e) { /* no count: no sentence */ }
-                }, 400);
             } else if (isobj) {
                 let objs;
                 try { objs = file_load.OBJ.parse(data.textDecode('utf-8')); } catch (e) { objs = []; }
@@ -1335,14 +1328,9 @@ function load_files(files, group) {
                     // swarf: say its size and which way is up; Y up / Z up turns it in place
                     setTimeout(() => objUpCard(made, name), 300);
                 };
-                if (objs.length > 1 && !group) {
-                    api.uc.confirm('group objects?').then(ok => {
-                        group = ok ? [] : group;
-                        ondn();
-                    });
-                } else {
-                    ondn();
-                }
+                // swarf: a file of several objects comes in grouped, as drawn: no question (Phil 12-09)
+                if (objs.length > 1 && !group) group = [];
+                ondn();
             } else if (isgbr) {
                 let text = data.textDecode('utf-8');
                 if (api.conf.get().controller.devel) {
@@ -1377,16 +1365,8 @@ function load_files(files, group) {
                 let msg = api.show.alert('Decoding 3MF');
                 file_load.TMF.parseAsync(data).then(models => {
                     api.hide.alert(msg);
-                    if (models.length > 1 && !group) {
-                        api.uc.confirm(`group ${models.length} objects?`).then(ok => {
-                            if (ok) {
-                                group = [];
-                            }
-                            odon(models);
-                        });
-                    } else {
-                        odon(models);
-                    }
+                    if (models.length > 1 && !group) group = [];   // grouped as drawn: no question
+                    odon(models);
                 });
             } else if (isgcode) {
                 api.function.parse(data.textDecode('utf-8'), 'gcode');
@@ -1423,7 +1403,8 @@ function load_files(files, group) {
                 // swarf: Illustrator / PDF drawings through Unreason's reader (web/kiri/swarf-vector.mjs),
                 // as SVG in mm into the same thickness dialog as an SVG
                 const V = window.SwarfVector;
-                if (!V) { api.show.alert('the drawing reader is still loading: try again', 6); load_dec(); return; }
+                if (!V && (reader.waits = (reader.waits || 0) + 1) < 150) { setTimeout(() => reader.onloadend(e), 200); return; }   // the reader loads by itself: wait for it
+                if (!V) { api.show.alert(`${name}: the drawing reader did not load. Reload the page.`, 10); load_dec(); return; }
                 V.toSVG(name, new Uint8Array(data)).then(r => {
                     if (!r.svg) {
                         api.show.alert(nothingIn(r), 12);
@@ -1442,7 +1423,8 @@ function load_files(files, group) {
                 // read by Unreason's DXF reader (web/kiri/swarf-vector.mjs) as an SVG in mm of its
                 // closed shapes, into the same thickness dialog as an SVG
                 const V = window.SwarfVector;
-                if (!V) { api.show.alert('the drawing reader is still loading: try again', 6); load_dec(); return; }
+                if (!V && (reader.waits = (reader.waits || 0) + 1) < 150) { setTimeout(() => reader.onloadend(e), 200); return; }   // the reader loads by itself: wait for it
+                if (!V) { api.show.alert(`${name}: the drawing reader did not load. Reload the page.`, 10); load_dec(); return; }
                 const base = name.replace(/\.dxf$/i, ''), bytes = new Uint8Array(data), maxMM = tableTop();
                 const refuse = r => { api.show.alert(tooBig([[0, 0, 0, r.big[0], r.big[1], 0]], name), 12); load_dec(); };
                 V.toSVG(name, bytes, { maxMM }).then(r => {
@@ -1464,11 +1446,6 @@ function load_files(files, group) {
                             if (got.big) return refuse(got);
                             const made = load_svg_into(group, got.svg, base, opt);
                             if (made.error) api.show.alert(made.error, 12);
-                            // curves drawn at several heights were all pressed onto Z 0: say so, and how thick
-                            else if (made.length && got.heights > 1) {
-                                const L = self.SwarfLength, say = v => L ? L.say(v) : `${+v.toFixed(2)} mm`;
-                                api.show.alert(`drawn at ${got.heights} heights: projected flat onto the board, ${say(opt.depth)} thick`, 10);
-                            }
                         } catch (e) {
                             api.show.alert(`could not read that drawing: ${e.message}`, 10);
                         }
@@ -1724,8 +1701,8 @@ function stlReading(v) {
 
 // what each STL was read as, whether that is a guess, its size each way, and one press to switch
 // that file (an undo step); every STL of one drop on one card. A guessed file comes in at the
-// guess but must be picked (the guess counts once pressed): until each is, done is off and the
-// card stays up (the modal hold refuses Esc, the close box and any other modal)
+// guess and the guess counts: done (or Esc) imports with it, the card says it is a guess (Phil 12-09:
+// no clicking the default to be let through)
 // STLs of a drop still being read: the card waits for them (a few seconds at most)
 let stlWaiting = [], stlWaitT = 0, stlLoading = 0, stlCardsDue = 0, stlWaitSince = 0;
 function stlUnitsCard(w, name, read) {
@@ -1744,13 +1721,12 @@ function stlUnitsFlush() {
     const L = self.SwarfLength, say = v => L ? L.say(v) : `${+v.toFixed(1)} mm`;
     const size = (w, k) => { const b = w.getBoundingBox(), s = b.getSize(new THREE.Vector3()).multiplyScalar(k); return `${say(s.x)} × ${say(s.y)} × ${say(s.z)}`; };
     const many = list.length > 1;
-    for (const r of list) r.picked = !r.read.guess;
-    const asks = list.filter(r => !r.picked).length;
+    for (const r of list) r.picked = true;   // the reading shown is the pick until another is pressed
     const host = $('mod-any');
     host.innerHTML = [
         `<div class="image-convert-dialog f-col a-center swarf-import swarf-stl-units">`,
         `  <h3 class="image-convert-title">${many ? `${list.length} files` : esc(list[0].name)}: which units?</h3>`,
-        `  <p class="image-convert-copy t-just">an STL has no units: ${asks ? (many ? 'pick one where asked' : 'pick one') : 'check each size'}.</p>`,
+        `  <p class="image-convert-copy t-just">an STL has no units${many ? ': check each size' : ''}.</p>`,
         `  <div class="swarf-stl-files">`,
         ...list.map((r, i) => [
             `  <div class="swarf-stl-file${r.picked ? '' : ' swarf-stl-ask'}" id="stl-f${i}-${rnd}">`,

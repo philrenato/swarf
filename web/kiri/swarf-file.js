@@ -60,6 +60,7 @@
     'swarf-run-zero', 'swarf-shopbot-origin', 'swarf-shopbot-home', 'swarf-shopbot-plate', 'swarf-shopbot-flip',
     'swarf-shopbot-stop', 'swarf-shopbot-coast', 'swarf-shopbot-checked', 'swarf-plate-thickness', 'swarf-table-corner',
     'swarf-grbl-zero',
+    'swarf.mixed-reload', 'swarf.open-control',   // a page's own reload marks (swarf-run.js), session only
   ];
   const NEVER_RE = /zero|origin|home|plate|jog|position|corner|flip|e-?stop|coast|checked/i;
   // Kiri:Moto's own steps; any other type is swarf's and is left out of a .kmz

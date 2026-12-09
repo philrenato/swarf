@@ -241,13 +241,16 @@ class Widget {
                 clipIntersection: false,
                 flatShading: true
             }),
+            // swarf: picked faces (engrave, surface steps) in bright pink, opaque and self-lit so a face
+            // in shadow reads as picked too (Phil 12-09)
             new THREE.MeshPhongMaterial({
                 side: THREE.DoubleSide,
-                color: 0x0088ee,
-                specular: 0x202020,
-                shininess: 100,
-                transparent: true,
-                opacity: solid_opacity,
+                color: 0xff2d9b,
+                emissive: 0x7a0040,
+                specular: 0x303030,
+                shininess: 60,
+                transparent: false,
+                opacity: 1,
                 flatShading: true
             }),
         ]);

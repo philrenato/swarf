@@ -120,7 +120,7 @@ try {
   // 4. plates on one level stay one part
   await load(LEVEL, 'level.stl');
   ps = await parts();
-  check(ps.length === 1 && /separate the parts to pick/.test(await said()), `plates on one level: one part, and the old line says how to separate (${ps.length})`);
+  check(ps.length === 1 && !/separate solids/.test(await said()), `plates on one level: one part, nothing said (${ps.length})`);
 } finally {
   await browser.close();
 }

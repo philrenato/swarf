@@ -107,7 +107,7 @@ try {
   const s2 = await said();
   console.log('  said:', JSON.stringify(s2));
   check(d2.length === 1 && Math.abs(d2[0].size[2] - 12) < 0.05, `DXF two heights: still one part 12 thick (${d2[0] && d2[0].size})`);
-  check(s2.some(m => /^drawn at 2 heights: projected flat onto the board, (12(\.0+)? mm|0\.47\d* in) thick$/.test(m)), `DXF two heights: the note says 2 heights and 12 mm`);
+  check(!s2.some(m => /projected flat/.test(m)), `DXF two heights: flattened silently`);
   const d1 = await load(dxfAt('-292.1', '-292.1'), 'one-height.dxf', 12);
   const s1 = await said();
   check(d1.length === 1 && !s1.some(m => /^drawn at \d+ heights/.test(m)), `DXF one elevation: no heights note (${JSON.stringify(d1)} ${JSON.stringify(s1)})`);
@@ -116,7 +116,7 @@ try {
   check(d3.length >= 1 && !s3.some(m => /^drawn at \d+ heights/.test(m)), `DXF LWPOLYLINE + spline at one elevation: no heights note (${JSON.stringify(s3)})`);
   const d4 = await load(dxfLw('-282.1'), 'lw-two-heights.dxf', 12);
   const s4 = await said();
-  check(d4.length >= 1 && s4.some(m => /^drawn at 2 heights/.test(m)), `DXF LWPOLYLINE 10 mm above the spline: the note says 2 heights (${JSON.stringify(s4)})`);
+  check(d4.length >= 1 && !s4.some(m => /projected flat/.test(m)), `DXF LWPOLYLINE 10 mm above the spline: flattened silently (${JSON.stringify(s4)})`);
   check(!errors.length, `no page errors ${errors.slice(0, 3).join(' | ')}`);
 } finally {
   await browser.close();

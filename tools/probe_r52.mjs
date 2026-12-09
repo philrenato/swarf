@@ -1,5 +1,5 @@
 // r52 (v00000-051): a deleted part comes back with ⌘Z; plywood, OSB and hardboard are
-// materials; a drawing with an outline drawn twice says so; a latched fault holds every run
+// materials; a drawing with an outline drawn twice comes in once, silently; a latched fault holds every run
 // until "all clear"; continue from a line names the bit in use at that line.
 //   node tools/probe_r52.mjs [url]
 import puppeteer from 'puppeteer-core';
@@ -32,7 +32,8 @@ try {
   });
   await wait(800);
   const dbl = sp(await alertText(page));
-  check(/drawn twice/.test(dbl), `a doubled shape is said ("${dbl.slice(0, 70)}")`);
+  const nTwice = await page.evaluate(() => window.kiri.api.widgets.all().length);
+  check(!/drawn twice/.test(dbl) && nTwice === 1, `a doubled shape comes in once, silently (${nTwice} parts, "${dbl.slice(0, 70)}")`);
 
   // delete, then ⌘Z
   await page.evaluate(() => { for (const w of window.kiri.api.widgets.all()) window.kiri.api.platform.delete(w);
@@ -76,12 +77,16 @@ try {
   // every machine-control file carries one build; a page that mixes two will not connect
   await page.evaluate(() => [...document.querySelectorAll('#swarf-run .sr-sheet.on button')].find(b => b.textContent === 'not yet')?.click());
   const builds = await page.evaluate(() => ({ want: window.SWARF_BUILD, got: Object.values(window.SWARF_BUILDS || {}) }));
-  check(builds.got.length === 7 && builds.got.every(v => v === builds.want), `seven control files, one build (${builds.want}; ${[...new Set(builds.got)].join(',')})`);
+  check(builds.got.length >= 7 && builds.got.every(v => v === builds.want), `${builds.got.length} control files, one build (${builds.want}; ${[...new Set(builds.got)].join(',')})`);
   await page.evaluate(() => { window.SWARF_BUILD = 'another'; });
-  await page.evaluate(() => [...document.querySelectorAll('#swarf-run button')].find(b => b.textContent.trim() === 'connect')?.click());
-  await wait(600);
-  const mix = sp(await page.$eval('#swarf-run .sr-say', e => e.textContent));
-  check(/two swarf builds/.test(mix), `a mixed page refuses to connect ("${mix.slice(0, 60)}")`);
+  // a mixed page does not connect: it reloads itself once, whole, and opens control again, saying nothing (Phil 12-09)
+  await Promise.all([page.waitForNavigation({ timeout: 30000 }).catch(() => null),
+    page.evaluate(() => [...document.querySelectorAll('#swarf-run button')].find(b => b.textContent.trim() === 'connect')?.click())]);
+  await page.waitForFunction(() => !!(window.kiri?.api?.platform?.load_files && document.getElementById('swarf-material-select')), { timeout: 90000, polling: 200 });
+  await wait(3000);
+  const mix = await page.evaluate(() => ({ whole: window.SWARF_BUILD !== 'another' && Object.values(window.SWARF_BUILDS || {}).every(v => v === window.SWARF_BUILD),
+    open: document.body.classList.contains('swarf-run-open'), said: document.querySelector('#swarf-run .sr-say')?.textContent || '' }));
+  check(mix.whole && mix.open && !/two swarf builds/.test(mix.said), `a mixed page reloads itself whole and control opens again (${JSON.stringify(mix).slice(0, 120)})`);
   // help › ShopBot quick start: the poster's steps, a page at a time, with show me
   await page.evaluate(() => document.querySelector('#swarf-run .sr-sheet')?.classList.remove('on'));
   const qs = await page.evaluate(() => { const T = window.__swarfTutorial; if (!T) return null; T.open(0); const r = document.getElementById('swarf-tutorial');

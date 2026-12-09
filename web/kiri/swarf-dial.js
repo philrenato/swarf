@@ -1,5 +1,5 @@
 /*
- * Swarf Dial: a USB jog dial for control (still being tested). A round touchscreen with a turning ring, a
+ * Swarf Dial: a USB jog dial for control. A round touchscreen with a turning ring, a
  * press on the whole face and 8 LEDs, used at the machine with the laptop turned away.
  *
  * The dial talks to swarf, never to the machine. The ring is a handwheel with a bank: every click adds its travel to
@@ -412,7 +412,7 @@
     }
     const on = !!K.port && K.live;
     K.btn.textContent = on ? 'dial ●' : K.port ? 'dial …' : 'connect dial';
-    K.btn.title = on ? `Swarf Dial connected${K.fw ? ' (' + K.fw + ')' : ''}: click to let go of it` : 'Swarf Dial, still testing: help, then search "swarf dial"';
+    K.btn.title = on ? `Swarf Dial connected${K.fw ? ' (' + K.fw + ')' : ''}: click to let go of it` : 'Swarf Dial: help, then search "swarf dial"';
     K.btn.style.color = on ? '#3fbf6a' : '';
     K.btn.style.borderColor = on ? '#3fbf6a' : '';
   }
