@@ -765,6 +765,18 @@ function prepare_open(widget, settings, print, firstPoint, update) {
      * @param {boolean} cutdir true=CW false=CCW
      * @param {boolean} depthFirst prioritize cut depth in pockets by nesting
      */
+    // swarf: the edge of what a pocket clears (its outermost paths plus the bit's radius). Kiri's travel
+    // boundary is the parts' shadow alone, as if all wood outside them were gone; a rough that clears a ring
+    // around each part left the rest standing, and a link from one ring to the next fed through it
+    // (horse_Handle2 12-08: 30-40 mm at full depth between handles). Moves crossing this edge go up and over.
+    function clearedEdge(tops) {
+        if (!tops.length) return [];
+        try {
+            const outer = tops.map(p => { const c = p.clone(); c.inner = null; c.parent = null; return c; });
+            return POLY.flatten(POLY.expand(outer, toolDiam / 2 * 0.98));
+        } catch (e) { return []; }
+    }
+
     function pocket({ slices, cutdir, depthFirst, outline, progress, engage = true }) {
         let total = 0;
         // swarf: false when the step's feed is already its full-width speed (an outline's card)
@@ -794,11 +806,11 @@ function prepare_open(widget, settings, print, firstPoint, update) {
             if (depthFirst) {
                 // re-nest layer polys and add to depth stack
                 polys = POLY.nest(polys,true,true);
-                polys.tool_shadow = POLY.flatten(slice.tool_shadow.clone(true));
+                polys.tool_shadow = [...POLY.flatten(slice.tool_shadow.clone(true)), ...clearedEdge(t)];
                 depthData.push(polys);
             } else {
                 // if not depth first, output the polys in slice order
-                setTravelBoundary(slice.tool_shadow.clone(true));
+                setTravelBoundary([...POLY.flatten(slice.tool_shadow.clone(true)), ...clearedEdge(t)]);
                 poly2polyEmit(polys, printPoint, polyEmit, { swapdir: false });
                 newLayer();
             }
