@@ -92,7 +92,7 @@ try {
     await shot('part');
     await cards([['swarf-edit-copies', 'copies'], ['context-move-panel', 'move'], ['context-scale-panel', 'size']]);
     await page.evaluate(() => { const a = window.kiri.api; a.platform.select(a.widgets.all()[0]); });
-    await page.evaluate(() => [...document.querySelectorAll('#swarf-board-row button, #camops button')].find(b => /board size/i.test(b.textContent))?.click());
+    await page.evaluate(() => { window.__swarfBoard?.setEnabled?.(true); [...document.querySelectorAll('#swarf-board-row button, #camops button')].find(b => /board size/i.test(b.textContent))?.click(); });
     await wait(500); await shot('board-size'); await closeAll();
     // two steps, the first open for editing
     for (const k of ['rough', 'outline']) {

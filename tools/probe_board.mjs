@@ -24,6 +24,16 @@ try {
   await wait(1500);
   await page.evaluate(() => window.kiri.api.devices.select('ShopBot.Basic'));
   await wait(800);
+  // a preference, off at first (Phil 12-08: students were confused by it): the row is hidden until
+  // setup › preferences › board size is ticked
+  const pref = () => page.evaluate(() => ({ shown: getComputedStyle(document.getElementById('swarf-board-row')).display !== 'none', enabled: window.__swarfBoard.enabled(), box: !!document.getElementById('swarf-pref-board') }));
+  const p0 = await pref();
+  check(!p0.shown && !p0.enabled, `board size is off at first: its row hidden (${JSON.stringify(p0)})`);
+  check(p0.box, 'preferences has a board size box');
+  await page.evaluate(() => { const b = document.getElementById('swarf-pref-board'); b.checked = true; b.dispatchEvent(new Event('change')); });
+  await wait(400);
+  const p1 = await pref();
+  check(p1.shown && p1.enabled, `ticked in preferences: the row shows (${JSON.stringify(p1)})`);
   await page.evaluate(() => { const a = window.kiri.api; a.view.set_arrange && a.view.set_arrange(); for (const w of a.widgets.all()) a.platform.delete(w); a.platform.load_svg('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="60mm" viewBox="0 0 100 60"><rect width="100" height="60"/></svg>', 'plank', { depth: 12, soup: true, dpi: 0 }); });
   await wait(1200);
   await page.evaluate(() => { const el = Array.from(document.getElementById('op-add-list').children).find(c => c.innerText.trim().toLowerCase() === 'outline'); el?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
@@ -94,6 +104,13 @@ try {
   const r4 = await row();
   check(r4.buttons.join() === 'board size' && r4.offset === true && !r4.on, `the x: one button again, the part's own stock (${JSON.stringify(r4)})`);
   check(!errors.length, `no page errors (${errors.slice(0, 3).join(' | ')})`);
+  // the preference turned off with a board on: the row hides and no board applies; on again, it is still off
+  await page.evaluate(() => { const p = window.kiri.api.conf.get().process; Object.assign(p, { swarfBoardOn: true, swarfBoardX: 200, swarfBoardY: 150, swarfBoardZ: 19 }); window.__swarfBoard.apply(); });
+  await wait(400);
+  await page.evaluate(() => { const b = document.getElementById('swarf-pref-board'); b.checked = false; b.dispatchEvent(new Event('change')); });
+  await wait(500);
+  const p2 = await page.evaluate(() => { const p = window.kiri.api.conf.get().process; return { shown: getComputedStyle(document.getElementById('swarf-board-row')).display !== 'none', on: p.swarfBoardOn, offset: p.camStockOffset, x: p.swarfBoardX }; });
+  check(!p2.shown && p2.on === false && p2.offset !== false && p2.x === 200, `unticked: row hidden, board off, stock back to the part, numbers kept (${JSON.stringify(p2)})`);
 } finally {
   await browser.close();
 }

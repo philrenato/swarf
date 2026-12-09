@@ -165,7 +165,7 @@ try {
       }
       await page.evaluate(() => { for (const d of document.querySelectorAll('#oplist .swarf-params-open .swarf-op-chevron')) d.click(); document.querySelector('#camops')?.scrollTo(0, 0); });
       // board size card
-      await page.evaluate(() => [...document.querySelectorAll('#swarf-board-row button, #camops button')].find(b => /board size/i.test(b.textContent))?.click());
+      await page.evaluate(() => { window.__swarfBoard?.setEnabled?.(true); [...document.querySelectorAll('#swarf-board-row button, #camops button')].find(b => /board size/i.test(b.textContent))?.click(); });
       await wait(500); await shot('board-size'); await closeAll();
       // the bits list
       if (await click('#swarf-open-tools')) { await wait(500); await shot('bits'); await closeAll(); }

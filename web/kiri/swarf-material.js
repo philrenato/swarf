@@ -1144,7 +1144,22 @@
     try { if (api.function.clear_progress) api.function.clear_progress(); } catch (e) { /* none */ }   // toolpaths for the old stock are stale
     api.event.emit('swarf.stock');
   }
-  window.__swarfBoard = { apply: applyBoard };
+  // the board size row is a preference of this computer, off unless turned on (Phil 12-08: students are
+  // confused by it). Off: the row is hidden and no board applies (its numbers are kept for when it is on)
+  const BOARD_PREF = 'swarf.boardSize';
+  const boardEnabled = () => { try { return localStorage.getItem(BOARD_PREF) === '1'; } catch (e) { return false; } };
+  function boardHold() {
+    const api = window.kiri && window.kiri.api;
+    if (!api || boardEnabled()) return;
+    const p = api.conf.get().process;
+    if (p.swarfBoardOn || p.swarfBoardSet) { p.swarfBoardOn = false; applyBoard(); }
+  }
+  function setBoardEnabled(on) {
+    try { localStorage.setItem(BOARD_PREF, on ? '1' : '0'); } catch (e) { /* private mode */ }
+    boardHold();
+    window.dispatchEvent(new Event('swarf.board.pref'));
+  }
+  window.__swarfBoard = { apply: applyBoard, enabled: boardEnabled, setEnabled: setBoardEnabled };
 
   function boardRow(labelCss) {
     const api = window.kiri && window.kiri.api;
@@ -1196,6 +1211,7 @@
     row.append(label, add, fields, onoff, del);
     function show() {
       const p = api && api.conf.get().process || {};
+      row.style.display = boardEnabled() ? 'flex' : 'none';
       const has = p.swarfBoardX > 0 && p.swarfBoardY > 0 && p.swarfBoardZ > 0;
       add.style.display = has ? 'none' : '';
       for (const e of [onoff, del]) e.style.display = has ? '' : 'none';
@@ -1210,7 +1226,9 @@
     show();
     // a loaded project or another machine brings its own board: shown, and Kiri's stock set to match
     try { for (const ev of ['settings.load', 'settings.saved', 'device.selected']) api.event.on(ev, show); } catch (e) {}
-    try { api.event.on('settings.load', () => setTimeout(() => { const p = api.conf.get().process; if (p.swarfBoardOn || p.swarfBoardSet) applyBoard(); }, 0)); } catch (e) {}
+    try { api.event.on('settings.load', () => setTimeout(() => { const p = api.conf.get().process; if (!boardEnabled()) boardHold(); else if (p.swarfBoardOn || p.swarfBoardSet) applyBoard(); }, 0)); } catch (e) {}
+    window.addEventListener('swarf.board.pref', show);
+    setTimeout(boardHold, 0);
     try { api.event.on('units.set', show); } catch (e) {}
     return row;
   }

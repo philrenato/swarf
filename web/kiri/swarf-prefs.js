@@ -73,6 +73,25 @@
       col.append(list);
       wrap.append(col);
     }
+    // swarf's own: the board size row under material (swarf-material.js), off unless turned on here
+    {
+      const B = window.__swarfBoard, list = wrap.querySelector('.swarf-prefs-bed .swarf-prefs-rows');
+      if (B && B.setEnabled && list) {
+        const row = document.createElement('div');
+        row.className = 'var-row swarf-prefs-board';
+        row.title = 'A board size row under material; off, the paths fit the parts';
+        const lab = document.createElement('label');
+        lab.textContent = 'board size';
+        lab.htmlFor = 'swarf-pref-board';
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.id = 'swarf-pref-board'; box.title = row.title;
+        box.checked = B.enabled();
+        box.addEventListener('change', () => B.setEnabled(box.checked));
+        window.addEventListener('swarf.board.pref', () => { box.checked = B.enabled(); });
+        row.append(lab, box);
+        list.append(row);
+      }
+    }
     // Kiri's layout spacing is not the gap swarf keeps (12 mm): the row would say the wrong number
     const sp = rowOf(ui.spaceLayout); if (sp) { sp.style.display = 'none'; used.add(sp); }
     // dark mode is the skin's job (VIEW › skin): its row stays, out of sight, with Kiri's look
