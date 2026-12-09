@@ -77,10 +77,13 @@ try {
     const mv = P.parse(text).moves, zs = mv.map(m => m.z);
     // cutting moves at the groove's floor, across the groove (part frame: x, y relative to the part's front-left)
     const floor = mv.filter(m => !m.rapid && Math.abs(m.z - (-0.8)) < 0.06 && Math.abs(m.z0 - m.z) < 1e-6);
-    return { floor: floor.length, levels: [...new Set(zs.map(z => +z.toFixed(2)))].sort((a, b) => b - a).slice(0, 8), lo: Math.min(...zs) };
+    // and none at the part's own top: nothing stands above it, so a pass there swept the whole top (12-08)
+    const top = mv.filter(m => !m.rapid && m.z > -0.05 && m.z < 0 && Math.abs(m.z0 - m.z) < 1e-6).length;
+    return { top, floor: floor.length, levels: [...new Set(zs.map(z => +z.toFixed(2)))].sort((a, b) => b - a).slice(0, 8), lo: Math.min(...zs) };
   };
   const on = await paths();
   check(on.floor > 0, `ticked: rough cuts the groove's floor at -0.8 (${on.floor} moves; levels ${on.levels.join(' ')})`);
+  check(on.top === 0, `no pass over the part's top (${on.top} moves just under Z 0)`);
   check(on.lo <= -11.9 && on.lo >= -12.6, `and still to the part's bottom (${on.lo.toFixed(2)} for 12)`);
   // untick on the card: what students had
   await page.evaluate(() => { const i = document.querySelector('input[data-swarf-field="flats"]'); if (i) { i.click(); i.dispatchEvent(new Event('change', { bubbles: true })); } });

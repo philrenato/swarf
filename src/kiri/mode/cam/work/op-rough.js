@@ -55,6 +55,10 @@ class OpRough extends CamOp {
 
         if (op.flats) {
             let slicer = newSlicer({ zflatup: true });
+            // swarf: the part's own top is not a floor to clear. Nothing stands above it, so a pass there
+            // swept the whole top at -0.01 (half a flat 2D part's file, and a skim of every high spot)
+            let partTop = widget.getBoundingBox().max.z;
+            let floors = Object.keys(slicer.zFlat).map(v => parseFloat(v)).filter(z => z < partTop - 0.05).sort((a,b) => b-a);
             ops_list.push(new OpArea(state, {
                 rename: op.rename ?? "flats",
                 spindle: op.spindle,
@@ -76,7 +80,7 @@ class OpRough extends CamOp {
                 rotated: true,
                 areas: { [widget.id]: areas.map(p => p.toArray()) },
                 surfaces: {},
-                flats: Object.keys(slicer.zFlat).map(v => parseFloat(v)).sort((a,b) => b-a),
+                flats: floors,
                 flatOff: 0.01
             }));
         }
