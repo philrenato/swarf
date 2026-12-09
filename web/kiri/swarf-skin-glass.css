@@ -192,7 +192,7 @@ html[data-skin="glass"] #swarf-run .sr-modes button.on, html[data-skin="glass"] 
 html[data-skin="glass"] #swarf-run .sr-vtools button.on, html[data-skin="glass"] #swarf-draw .sd-bar button.on, html[data-skin="glass"] #swarf-draw .sd-card button.tx-pick.on, html[data-skin="glass"] #swarf-draw .sd-card button.tx-sw.on, html[data-skin="glass"] #swarf-draw .sd-card button.tx-fill.on, html[data-skin="glass"] #swarf-draw .sd-bar .sd-go,
 html[data-skin="glass"] #swarf-run .sr-actions .cut, html[data-skin="glass"] #swarf-run .sr-zrow button.fill:not(:disabled), html[data-skin="glass"] #swarf-run .sr-actions button.fill:not(:disabled), html[data-skin="glass"] #swarf-run .sr-card .row .go, html[data-skin="glass"] #swarf-run .sr-pad button:active,
 html[data-skin="glass"] #swarf-run .sr-pad button.held, html[data-skin="glass"] #swarf-start .row:not(.sb) button:first-of-type, html[data-skin="glass"] #swarf-sim-machine.on, html[data-skin="glass"] #swarf-sim-bed.on, html[data-skin="glass"] .swarf-x-card .swarf-x-go,
-html[data-skin="glass"] #layer-animate button:nth-of-type(2), html[data-skin="glass"] #oplist .draggable.swarf-params-open .swarf-op-chevron {
+html[data-skin="glass"] #layer-animate button:nth-of-type(2):not(.swarf-toggle), html[data-skin="glass"] #oplist .draggable.swarf-params-open .swarf-op-chevron {
   background: var(--g-aqua) !important; border-color: rgba(94, 99, 106, .55) !important; color: #ffffff !important;
   box-shadow: var(--g-aqua-shadow) !important; text-shadow: 0 1px 1px rgba(56, 59, 64,.45) !important;
 }
@@ -258,7 +258,7 @@ html[data-skin="glass"] #layer-animate {
 }
 html[data-skin="glass"] #layer-animate::before { display: none !important; }
 html[data-skin="glass"] #layer-animate svg { color: #3d3e3f !important; }
-html[data-skin="glass"] #layer-animate button:nth-of-type(2) svg { color: #ffffff !important; }
+html[data-skin="glass"] #layer-animate button:nth-of-type(2):not(.swarf-toggle) svg { color: #ffffff !important; }
 html[data-skin="glass"] #layer-animate label { color: #6f757b !important; }
 
 /* ---- DRAW: a sheet of frosted glass ---- */
@@ -394,4 +394,4 @@ html[data-skin="glass"] #oplist .draggable .swarf-op-chevron { border-radius: 99
 html[data-skin="glass"] #swarf-run .sr-card.swarf-more > .row:last-child::before { color: #7a4f00 !important; }
 
 /* simulate speed chips (12-09): the lit one; inside the bar the id rules would win over .swarf-toggle-on */
-html[data-skin="glass"][data-skin] #layer-animate button.swarf-sim-times.on { background: var(--g-aqua) !important; color: #fff !important; border-color: #2c2e32 !important; text-shadow: none !important; }
+html[data-skin="glass"][data-skin] #layer-animate button.swarf-toggle.swarf-toggle-on { background: var(--g-aqua) !important; color: #fff !important; border-color: #2c2e32 !important; text-shadow: none !important; }

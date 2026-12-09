@@ -2152,7 +2152,7 @@ html[data-skin] #swarf-run .sr-conn button.next {
 }
 
 /* simulate speed chips (12-09): the lit one */
-html[data-skin] #layer-animate button.swarf-sim-times.on {
+html[data-skin] #layer-animate button.swarf-toggle.swarf-toggle-on {
     background: rgb(var(--sk-acc) / calc(0.22 * var(--sk-a-acc, 1))) !important;
     border-color: rgb(var(--sk-n7) / calc(1 * var(--sk-a-n7, 1))) !important;
     color: rgb(var(--sk-n9) / calc(1 * var(--sk-a-n9, 1))) !important

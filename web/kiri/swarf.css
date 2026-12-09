@@ -2789,5 +2789,5 @@ body:has(#layer-animate:not(.hide)) #swarf-right-rail .set2-group > .set-header 
 #swarf-draw.sd-tex .tx-picbtns button { width: 100%; }
 
 /* simulate speed chips (12-09): the lit one, no skin */
-html:not([data-skin]) #layer-animate button.swarf-sim-times.on { background: #7e0e0e !important; color: #fff !important; }
+html:not([data-skin]) #layer-animate button.swarf-toggle.swarf-toggle-on { background: #7e0e0e !important; color: #fff !important; }
 #layer-animate button.swarf-sim-times { text-transform: none !important; letter-spacing: 0 !important; }
