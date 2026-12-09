@@ -127,36 +127,51 @@
     cap = size;
   }
 
-  // One A→B segment's flat-ribbon quads, appended to every ribbon.
-  // The lateral normal is perpendicular to the full 3D tangent: for
-  // XY-dominant moves the ribbon lies flat; for vertical (Z-dominant)
-  // moves the ribbon stands upright so plunges and contour side-passes
-  // are visible.
-  function putSeg(a, b) {
+  // One A→B segment's flat-ribbon quads, appended to every ribbon. Each point may carry w, the cut's
+  // width there (the step's bit at that depth, widthAt); each ribbon makes its own width from it (r.wf),
+  // or keeps its fixed one when it is not known. A segment that continues the last one drawn (join) is
+  // mitered to it: the shared corner is moved to the bisector on both, so a curve is one ribbon, not
+  // loose rectangles folding into bowties. A steep move (the V-carve going down a corner) keeps the
+  // direction the ribbon was going: its own XY direction is a sliver and would spin the ribbon.
+  let lastSeg = null;           // { off, nx, ny, nz } the segment drawn last, for the next one's join
+  let dirtyFrom = Infinity;     // the lowest float a join rewrote behind the end
+  const hwOf = (r, p) => (p && p.w > 0 && r.wf ? r.wf(p.w) : r.hw * 2) / 2;
+  function putSeg(a, b, join) {
     const tx = b.x - a.x, ty = b.y - a.y, tz = b.z - a.z;
     const len3 = Math.hypot(tx, ty, tz);
     if (len3 < 1e-4) return;
     const lenXY = Math.hypot(tx, ty);
-    let nx, ny, nz;
-    if (lenXY > 1e-4) {
-      // XY component exists: lateral = tangent × Z_up → (ty, -tx, 0)
-      nx = ty / lenXY;
-      ny = -tx / lenXY;
-      nz = 0;
-    } else {
-      // pure vertical move: widen along X, so the ribbon stands upright
-      nx = 1;
-      ny = 0;
-      nz = 0;
+    const prev = join && lastSeg && lastSeg.off === drawn - 18 ? lastSeg : null;
+    let nx, ny, nz = 0;
+    if (prev && lenXY < 0.35 * len3 && prev.nz === 0) { nx = prev.nx; ny = prev.ny; }
+    else if (lenXY > 1e-4) { nx = ty / lenXY; ny = -tx / lenXY; }
+    else { nx = 1; ny = 0; }
+    // the corner at a: the bisector of the two, longer by 1/cos of half the turn (at most 2x); a turn back
+    // on itself (a zig-zag's end) is not mitered, it would fold
+    let mx = nx, my = ny, ms = 1;
+    if (prev && prev.nz === 0 && nz === 0) {
+      const d = prev.nx * nx + prev.ny * ny;
+      if (d > -0.3) {
+        const bx = prev.nx + nx, by = prev.ny + ny, bl = Math.hypot(bx, by);
+        if (bl > 1e-6) { mx = bx / bl; my = by / bl; ms = Math.min(2, 1 / Math.max(0.5, mx * nx + my * ny)); }
+      }
     }
     if (drawn + 18 > cap) resize(Math.max(cap * 2, drawn + 18));
     for (const r of ribbons) {
-      const v = r.obj.geometry.attributes.position.array, hw = r.hw, o = drawn;
-      const dx = nx * hw, dy = ny * hw, dz = nz * hw;
-      const aLx = a.x - dx, aLy = a.y - dy, aLz = a.z - dz;
-      const aRx = a.x + dx, aRy = a.y + dy, aRz = a.z + dz;
-      const bLx = b.x - dx, bLy = b.y - dy, bLz = b.z - dz;
-      const bRx = b.x + dx, bRy = b.y + dy, bRz = b.z + dz;
+      const v = r.obj.geometry.attributes.position.array, o = drawn;
+      const ha = hwOf(r, a), hb = hwOf(r, b);
+      const ax = mx * ha * ms, ay = my * ha * ms, dz = nz;
+      const bx = nx * hb, by = ny * hb;
+      const aLx = a.x - ax, aLy = a.y - ay, aLz = a.z - dz;
+      const aRx = a.x + ax, aRy = a.y + ay, aRz = a.z + dz;
+      const bLx = b.x - bx, bLy = b.y - by, bLz = b.z;
+      const bRx = b.x + bx, bRy = b.y + by, bRz = b.z;
+      // the last segment's end corners move to the same mitered points
+      if (prev && (mx !== nx || my !== ny)) {
+        const q = prev.off;
+        v[q + 6] = aRx; v[q + 7] = aRy; v[q + 12] = aRx; v[q + 13] = aRy;
+        v[q + 15] = aLx; v[q + 16] = aLy;
+      }
       // tri 1: aL, aR, bR
       v[o]      = aLx; v[o + 1]  = aLy; v[o + 2]  = aLz;
       v[o + 3]  = aRx; v[o + 4]  = aRy; v[o + 5]  = aRz;
@@ -172,6 +187,8 @@
         w[q + 6] = sa; w[q + 7] = -1; w[q + 8] = sb; w[q + 9] = 1; w[q + 10] = sb; w[q + 11] = -1;
       }
     }
+    if (prev && (mx !== nx || my !== ny)) dirtyFrom = Math.min(dirtyFrom, prev.off);
+    lastSeg = { off: drawn, nx, ny, nz: lenXY > 1e-4 || prev ? 0 : 1 };
     sAcc += len3;
     drawn += 18;
   }
@@ -196,7 +213,12 @@
     halo  = buildRibbon(HALO_COLOR,  HALO_OPAC,  998);
     core  = buildRibbon(CORE_COLOR,  CORE_OPAC,  999);
     look  = buildLook();
-    ribbons = [{ obj: bloom, hw: BLOOM_WIDTH_MM / 2 }, { obj: halo, hw: HALO_WIDTH_MM / 2 }, { obj: core, hw: CORE_WIDTH_MM / 2 }, { obj: look, hw: LOOK_WIDTH_MM / 2, uv: true }];
+    ribbons = [
+      { obj: bloom, hw: BLOOM_WIDTH_MM / 2, wf: w => Math.min(BLOOM_WIDTH_MM, Math.max(0.6, 1.6 * w)) },
+      { obj: halo, hw: HALO_WIDTH_MM / 2, wf: w => Math.min(HALO_WIDTH_MM, Math.max(0.3, 0.8 * w)) },
+      { obj: core, hw: CORE_WIDTH_MM / 2, wf: w => Math.min(CORE_WIDTH_MM, Math.max(0.15, 0.35 * w)) },
+      { obj: look, hw: LOOK_WIDTH_MM / 2, uv: true, wf: w => w },
+    ];
     space.world.add(bloom);
     space.world.add(halo);
     space.world.add(core);
@@ -243,6 +265,7 @@
     const S = window.SwarfSkin, w = previewing && S ? S.number('path-preview-width', 0) : 0;
     const r = ribbons.find(r => r.obj === look), hw = (w > 0 ? w : LOOK_WIDTH_MM) / 2, was = r.hw;
     r.hw = hw;
+    r.wf = w > 0 ? null : (cw => cw);
     const u = look.material.uniforms;
     u.tint.value.setHex(w > 0 ? S.color('path-preview-tint', LOOK_TINT) : LOOK_TINT);
     u.rim.value.setHex(w > 0 ? S.color('path-preview-rim', LOOK_RIM) : LOOK_RIM);
@@ -255,7 +278,7 @@
     window.__swarfLSMoves = 0;
     window.__swarfLSPoints = 0;
     if (!core) return;
-    drawn = 0; sAcc = 0; synced = true;
+    drawn = 0; sAcc = 0; synced = true; lastSeg = null;
     // a long run's arrays go back to the start size
     if (cap > CAP0) resize(CAP0);
     show(0);
@@ -265,11 +288,12 @@
   function rebuild() {
     if (!core) return;
     const was = drawn;
-    drawn = 0; sAcc = 0;
+    drawn = 0; sAcc = 0; lastSeg = null; dirtyFrom = Infinity;
     for (const pl of polylines) {
       if (pl.length < 2 || hidden.has(pl.step)) continue;
-      for (let i = 0; i < pl.length - 1; i++) putSeg(pl[i], pl[i + 1]);
+      for (let i = 0; i < pl.length - 1; i++) putSeg(pl[i], pl[i + 1], i > 0);
     }
+    dirtyFrom = Infinity;
     if (drawn === 0) {
       // every step's box unticked: the trail empties (it kept the last drawing before)
       if (hidden.size) { window.__swarfLSPoints = 0; synced = true; show(0); }
@@ -285,14 +309,16 @@
   function extend(from, had) {
     if (!synced) { rebuild(); return; }
     const was = drawn;
+    dirtyFrom = Infinity;
     for (let k = from; k < polylines.length; k++) {
       const pl = polylines[k];
       if (hidden.has(pl.step)) continue;
-      for (let i = k === from ? Math.max(0, had - 1) : 0; i < pl.length - 1; i++) putSeg(pl[i], pl[i + 1]);
+      for (let i = k === from ? Math.max(0, had - 1) : 0; i < pl.length - 1; i++) putSeg(pl[i], pl[i + 1], i > 0);
     }
     if (drawn === was) return;
     window.__swarfLSPoints = drawn / 3;
-    show(was);
+    show(Math.min(was, dirtyFrom));
+    dirtyFrom = Infinity;
   }
 
   // Extract segment pairs from a Three.js BufferGeometry. Handles both
@@ -385,6 +411,42 @@
     return ai ? [a, at(a, b, top)] : [at(a, b, top), b];
   }
 
+  // How wide the bit cuts at z (mm), for step (its place in the step list), or 0 when not known.
+  // A V: its tip and the cone out to its diameter; a ball: the chord at that depth; a straight bit, a
+  // drill: its diameter. Never under 0.2 mm, so a V's first touch still shows.
+  let bitCache = { key: null, bits: [] };
+  function bitOfStep(step) {
+    const api = window.kiri && window.kiri.api;
+    let s; try { s = api.conf.get(); } catch (e) { return null; }
+    const ops = (s.process && s.process.ops) || [], tools = s.tools || [];
+    const key = ops.map(o => o && o.tool).join() + '|' + tools.length;
+    if (bitCache.key !== key) bitCache = { key, bits: [] };
+    if (bitCache.bits[step] !== undefined) return bitCache.bits[step];
+    const op = ops[step], t = op && tools.find(t => t.id === op.tool);
+    let bit = null;
+    if (t) {
+      const mm = v => (t.metric ? v : v * 25.4) || 0, D = mm(t.flute_diam || t.shaft_diam);
+      if (D > 0) {
+        if (t.type === 'tapermill' || t.type === 'taperball') {
+          const tip = mm(t.taper_tip), half = t.taper_angle > 0 ? t.taper_angle : Math.atan((D - tip) / 2 / Math.max(1e-6, mm(t.flute_len))) * 180 / Math.PI;
+          bit = { kind: 'v', D, tip, tan: Math.tan(Math.max(1, Math.min(89, half)) * Math.PI / 180) };
+        } else if (t.type === 'ballmill') bit = { kind: 'ball', D };
+        else bit = { kind: 'flat', D };
+      }
+    }
+    return (bitCache.bits[step] = bit);
+  }
+  function widthAt(step, z, top) {
+    if (step == null || !isFinite(top)) return 0;
+    const bit = bitOfStep(step);
+    if (!bit) return 0;
+    const d = Math.max(0, top + 0.02 - z);
+    let w = bit.D;
+    if (bit.kind === 'v') w = Math.min(bit.D, bit.tip + 2 * d * bit.tan);
+    else if (bit.kind === 'ball') { const r = bit.D / 2; w = d >= r ? bit.D : 2 * Math.sqrt(Math.max(0, r * r - (r - d) * (r - d))); }
+    return Math.max(0.2, w);
+  }
+
   function onMove(evt) {
     window.__swarfLSMoves = (window.__swarfLSMoves || 0) + 1;
     // a move still on its way when simulate was left does not start a new trail
@@ -394,24 +456,38 @@
     const pos = (evt && evt.detail) ? evt.detail.pos : (evt && evt.pos);
     if (!pos) return;
     if (!polylines.length) polylines.push([]);
-    const from = polylines.length - 1, had = polylines[from].length;
-    const p = { x: pos.x, y: pos.y, z: pos.z }, top = boardTop(), prev = lastPos;
+    const from = polylines.length - 1, had = polylines[from].length, top = boardTop();
+    // the toolpath's own points passed since the last frame (anim-2d.js via), then where the bit is now:
+    // the trail is the path, its corners and rings, at any simulate speed
+    const via = evt.via || (evt.detail && evt.detail.via);
+    if (Array.isArray(via)) {
+      for (const q of via) addPoint(q, q.step != null ? q.step : evt.step, top, true);
+      window.__swarfLSVia = (window.__swarfLSVia || 0) + via.length;
+    }
+    addPoint(pos, evt.step, top, Array.isArray(via));
+    extend(from, had);
+  }
+  // one point of the bit's way: a line in the board, broken where it leaves the top. A frame's sample
+  // (no path points with it) more than 50 mm from the last is a jump, not a cut
+  function addPoint(pos, step, top, onPath) {
+    const prev = lastPos;
+    if (prev && prev.x === pos.x && prev.y === pos.y && prev.z === pos.z) return;
+    const p = { x: pos.x, y: pos.y, z: pos.z, w: widthAt(step, pos.z, top) };
     lastPos = p;
     // a new step starts its own line (from where the last one ended), so its box hides only its own cut
-    const step = evt.step;
     if (step != null) { addStepBox(step); const a = polylines[polylines.length - 1]; if (a.step !== step) { if (a.length > 1) polylines.push([a[a.length - 1]]); polylines[polylines.length - 1].step = step; } }
     const active = polylines[polylines.length - 1];
     if (prev) {
       const d3 = Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
-      const c = d3 > BREAK_3D_MM ? null : clip(prev, p, top);
+      const c = !onPath && d3 > BREAK_3D_MM ? null : clip(prev, p, top);
       if (!c) { if (active.length) newLine(step); return; }
       // into the board from the air: a new line from where it entered
-      if (prev.z > top) { newLine(step).push(c[0]); }
+      if (prev.z > top) { c[0].w = widthAt(step, c[0].z, top); newLine(step).push(c[0]); }
+      if (c[1] !== p) c[1].w = widthAt(step, c[1].z, top);
       polylines[polylines.length - 1].push(c[1]);
       // out of the board: the line ends at the top
       if (p.z > top) newLine(step);
     } else if (p.z <= top) active.push(p);
-    extend(from, had);
   }
   // for the probes: each step's drawn segments, and whether its box hides them
   // which look draws the trail now (probe_skin_trail.mjs)
@@ -491,7 +567,7 @@
     space = window.moto && window.moto.space;
     const api = window.kiri && window.kiri.api;
     if (!space || !space.world || !api || !api.event) return false;
-    api.event.on('swarf.tool.move', ({ pos, step }) => onMove({ pos, step }));
+    api.event.on('swarf.tool.move', ({ pos, step, via }) => onMove({ pos, step, via }));
     const simulating = () => { previewing = false; lookStyle(); };
     api.event.on('animate',          () => { ensure(); clearTrail(); simulating(); applyVisibility(); });
     // every step has its box from the start, so a step can be hidden before it runs

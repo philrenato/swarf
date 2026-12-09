@@ -21,7 +21,7 @@ export function init(worker) {
         const { print } = worker.current;
         // swarf: a texture's relief is a millimeter or two over a few: when a step textures
         // or pierces a part, the heightmap gets twice the points (at most a million)
-        const textured = (process.ops || []).some(o => o && (o.type === 'texture' || o.type === 'pierce' || o.type === 'inlay' || o.type === 'vcarve') && !o.disabled);
+        const textured = (process.ops || []).some(o => o && (o.type === 'texture' || o.type === 'pierce' || o.type === 'inlay' || o.type === 'vcarve' || o.type === 'engrave') && !o.disabled);
         const density = Math.min(textured ? 1e6 : Infinity, parseInt(settings.controller.animesh) * 1000 * (textured ? 2 : 1));
 
         pathIndex = 0;
@@ -67,6 +67,7 @@ export function init(worker) {
 
         tool = null;
         last = null;
+        via = [];
         animating = false;
         animateClear = false;
 
@@ -152,12 +153,17 @@ let renderSpeed = 0;
 let pathT = null;
 let skipMove = null;
 let toolUpdate;
+// swarf: the path's own points the bit passed since the last update, sent with it, so the simulate
+// trail follows the toolpath itself and not a chord between two frames (a fast simulate cut across
+// a pocket's rings and left the floor looking scribbled)
+let via = [];
 let depth = 0;
 
 // send latest tool position and progress bar
 function renderUpdate(send) {
     if (toolUpdate) {
-        send.data(toolUpdate);
+        send.data(via.length && toolUpdate.mesh_move ? { mesh_move: { ...toolUpdate.mesh_move, via } } : toolUpdate);
+        via = [];
     }
     const T = pathT && pathT.length ? pathT[pathT.length - 1] : 0;
     send.data({ progress: pathIndex / path.length, tfrac: T > 0 ? pathT[Math.max(0, Math.min(pathT.length - 1, pathIndex - 1))] / T : 0, id: 0, mesh_update: 1 });
@@ -214,8 +220,12 @@ function renderPath(send) {
     const id = toolID;
     const rezstep = rez;
     if (last) {
-        const lp = last.point, np = next.point;
+        const lp = last.point, np = next.point, lstep = last.swarfStep;
         last = next;
+        if (lp) {
+            via.push({ x: lp.x, y: lp.y, z: lp.z, step: lstep });
+            if (via.length > 50000) via.splice(0, via.length - 50000);
+        }
         // dwell ops have no point
         if (!np || !lp) {
             return renderPath(send);
