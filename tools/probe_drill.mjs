@@ -71,12 +71,12 @@ try {
   await chevron(1);
   check((await openRows()).join() === '1', `opening the second folds the first (${await openRows()})`);
   let sight = await inSight();
-  check(sight.length === 5 && sight.every(s => s[1]), `all five steps in sight with the second step open (${JSON.stringify(sight)})`);
+  check(sight.length === 6 && sight.every(s => s[1]), `all six add-a-step buttons (engrave since 167) in sight with the second step open (${JSON.stringify(sight)})`);
   check(await openSeen(), 'the open second step is in view as well');
   await page.evaluate(() => { for (const c of document.querySelectorAll('#oplist .swarf-op-chevron')) c.click(); }); await wait(500);
   check((await openRows()).join() === '2', `opening each in turn leaves only the last open (${await openRows()})`);
   sight = await inSight();
-  check(sight.length === 5 && sight.every(s => s[1]), `all five steps in sight with the third step open (${JSON.stringify(sight)})`);
+  check(sight.length === 6 && sight.every(s => s[1]), `all six add-a-step buttons (engrave since 167) in sight with the third step open (${JSON.stringify(sight)})`);
   check(await openSeen(), 'the open third step is in view as well');
   await chevron(0);
   check((await openRows()).join() === '0', `one click reopens the first (${await openRows()})`);

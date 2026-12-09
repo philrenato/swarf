@@ -196,7 +196,8 @@ try {
       const mz = line.match(/Z(-?[\d.]+)/);
       if (!mz || !/^G0?1\b/.test(line)) continue;
       z = +mz[1] * k;
-      const top = Math.abs(z - (zmin + 6)) < 0.3;
+      // 6 mm above the board's bottom: the lowest cut goes ~0.3 mm through the board since 166, so measure from it plus that
+      const top = Math.abs(z - (zmin + 6)) < 0.3 || Math.abs(z - (zmin + 6.31)) < 0.15;
       if (top && !at) places++;
       at = top;
     }
